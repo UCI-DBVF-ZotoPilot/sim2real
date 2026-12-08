@@ -30,6 +30,7 @@ for h = heights
     end
 end
 idx = opts.Poses; if isempty(idx), idx = 1:size(P, 1); end
+g = s2r.payloadGeometry();
 el = deg2rad(50); az = deg2rad(30);                          % same lights as renderPayload
 sunDir = 100 * [cos(el) * cos(az), cos(el) * sin(az), sin(el)];
 lights = s2r.sunSkyLights(sunDir, 0.18 * sin(el) / pi);
@@ -41,10 +42,10 @@ for i = idx
     name = sprintf('h%05.2f_u%+.2f_v%+.2f', h, u, v);
     outDir = fullfile(p.renders, sceneName, name);
     if isfile(fullfile(outDir, '3_mjpeg.png')), fprintf('[pose] %s done, skipping\n', name); continue; end
-    zTop = 0.405;
-    rpx = 0.23 * fx / (h - zTop);                            % bottom-plate radius in px (upper bound)
+    zRing = g.ring_z_m;
+    rpx = 0.23 * fx / (h - zRing);                            % bottom-plate radius in px (upper bound)
     px = u * (W / 2 - rpx - 10); py = v * (H / 2 - rpx - 10);
-    off = [px py] * (h - zTop) / fx;
+    off = [px py] * (h - zRing) / fx;
     [st, msg] = system(sprintf('"%s" -m s2r.scene.payload_ground --height-m %.4f --offset-m %.5f %.5f --yaw-deg %.2f --spp %d --out "%s"', ...
         python, h, off(1), off(2), yaw, opts.Spp, fullfile(p.scenes, sceneName)));
     if st ~= 0, error('s2r.scene.payload_ground failed: %s', msg); end
@@ -52,10 +53,10 @@ for i = idx
     thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
     thisR.lights = lights;
     fprintf('\n[pose] %d/%d %s: height %.2f m, offset [%.2f %.2f] m (%.1f deg off nadir), yaw %.0f\n', ...
-        i, size(P, 1), name, h, off, atand(norm(off) / (h - zTop)), yaw);
-    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - 0.431, 'meanLuminance', 6000);
+        i, size(P, 1), name, h, off, atand(norm(off) / (h - zRing)), yaw);
+    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - g.top_z_m, 'meanLuminance', 6000);
     s2r.writeJson(fullfile(outDir, 'pose.json'), struct('height_m', h, 'offset_m', off, 'yaw_deg', yaw, ...
-        'u', u, 'v', v, 'off_nadir_deg', atand(norm(off) / (h - zTop)), 'exposure_s', T.exposure_s, 'spp', opts.Spp));
+        'u', u, 'v', v, 'off_nadir_deg', atand(norm(off) / (h - zRing)), 'exposure_s', T.exposure_s, 'spp', opts.Spp));
     s2r.mjpegStage(fullfile(outDir, '2_sensor_dn.png'));
 end
 fprintf('[pose] wrote %s\n', fullfile(p.renders, sceneName));

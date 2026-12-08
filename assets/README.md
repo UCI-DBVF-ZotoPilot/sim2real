@@ -7,6 +7,7 @@ each file comes from a measurement or a CAD export and is regenerated only on pu
 |---|---|---|
 | `payload/FullAssembly.STEP` | payload CAD assembly (mm, Y up), SHA-1 `7266d249…` | team CAD export (copied in 2026-12-08) |
 | `payload/meshes/*.ply`, `manifest.json` | one mesh per part, metres, Z up, origin at the bottom-face centre | `s2r.scene.step_mesh` (rebuilds byte-identically from the STEP) |
+| `payload/geometry.json` | payload dimensions: top (0.431 m), ring plane (0.405 m), resting lift on grass (0.03 m) | measured from the meshes; read by `s2r.scene.payload_model` and `s2r.payloadGeometry` |
 | `camera/calibration/combined/intrinsics.json` | K + Brown-Conrady distortion, 1280x800, 0.086 px RMS | `s2r.measure.calibrate` |
 | `camera/distortion/map_<W>x<H>.mat` | per-pixel warp from the centred pinhole render to the real image | `s2r.camera.distortion` (from the intrinsics) |
 | `camera/optics/edge_sharpness/` | lens blur vs distance (`summary.json` is read by the twin) | `s2r.measure.edge_sharpness` |

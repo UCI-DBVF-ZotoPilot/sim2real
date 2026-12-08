@@ -18,7 +18,8 @@ end
 s2r.isetInit();
 p = s2r.paths();
 sceneName = 'payload_grass';
-zTop = 0.405 + 0.03;
+g = s2r.payloadGeometry();
+zRing = g.ring_z_m + g.lift_on_grass_m;
 V = s2r.cameraVariants();
 D = dir(fullfile(p.renders, opts.Source, 'radiance.exr'));
 thisR = piRead(fullfile(p.scenes, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
@@ -34,7 +35,7 @@ for j = 1:numel(D)
         outDir = fullfile(p.renders, opts.Out, sprintf('%s_%s_%s', strrep(design, 'payload_idx_', ''), pose, V{i, 1}));
         if isfile(fullfile(outDir, '3_mjpeg.png')), continue; end
         rng(i);                                             % the variant's row: same noise draw per variant
-        T = s2r.twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', P.height_m - zTop, ...
+        T = s2r.twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', P.height_m - zRing, ...
             'meanLuminance', -1, 'radianceScale', P.radiance_scale, 'exr', fullfile(D(j).folder, 'radiance.exr'), ...
             V{i, 2}{:});
         P2 = P; P2.variant = V{i, 1}; P2.exposure_s = T.exposure_s;

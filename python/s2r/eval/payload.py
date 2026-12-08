@@ -27,6 +27,7 @@ import numpy as np
 
 from s2r.eval.field import camera_pose, project
 from s2r.paths import INTRINSICS, SCENES
+from s2r.scene.payload_model import GEOMETRY
 
 ap = argparse.ArgumentParser()
 ap.add_argument("sweep", type=Path)
@@ -37,7 +38,7 @@ cal = json.loads((INTRINSICS).read_text())
 K = np.array(cal["camera_matrix"], float)
 dist = np.array(cal["dist_coeffs"], float).ravel()
 bands = meta.get("ring_bands_m") or []
-Z_RING = 0.405                                        # funnel cone height at r ~ 9 cm (geometry profile)
+Z_RING = GEOMETRY["ring_z_m"]                         # funnel cone height at r ~ 9 cm (assets/payload/geometry.json)
 
 
 def truth(h, ox, oy, lift=0.0):

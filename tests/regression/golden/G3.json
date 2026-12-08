@@ -19,11 +19,11 @@
   "rings": "0.055:0.075,0.095:0.125,0.130:0.148@k9",
   "yaw_deg": 33.0
  },
- "payload_into_field/payload_world.pbrt": "ca1034e3e8141e47b4b2d51369f129c5fb462cb239d8416b4e72774244e6fffc",
+ "payload_into_field/payload_world.pbrt": "2d68788e67c489a60c979f2192a2ead26215839ef4cacf867b9b28f8051e56db",
  "payload_into_field/textures/payload_floor.png": "ce21f1f89eb3b927af9b1960528675c38e85d85749e0d28d51ae4eae6a8196ae",
  "payload_into_field/textures/payload_rings.png": "7166ac91c2ec8a17635680f9b196805f871948cc5f393dc47df78e2459698ae5",
  "write_pbrt_scene/payload_scene.pbrt": "41651159ed3304f6c7ebf8122bd7ca2901c6a4d4da4f9d523cef955e85ab9890",
- "write_pbrt_scene/payload_scene_world.pbrt": "aadc982fa84caad341c477d7522ab7ba4adcabe83f0ced3407fe77a256a119b2",
- "write_pbrt_scene/scene_meta.json": "8d8ae687874fe2a568a997c023e8dd95eca1279ee3add56a347b56ba6c9bf077",
- "write_pbrt_scene/textures/rings.png": "01163b80400d49b37d11459fbbcc2fd74ef7056a91cfef2c30cfcccffce5999b"
+ "write_pbrt_scene/payload_scene_world.pbrt": "c0978d71bf91a4b3cb25a5b9b8096d39c1aa1dd6a0bd8dd43a858c09a3fa33e2",
+ "write_pbrt_scene/scene_meta.json": "e4209fda93be3fd004d2173154e8ca4da24efd7fffb4f08de1dd3a7379be91fe",
+ "write_pbrt_scene/textures/payload_rings.png": "01163b80400d49b37d11459fbbcc2fd74ef7056a91cfef2c30cfcccffce5999b"
 }

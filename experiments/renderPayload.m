@@ -45,7 +45,7 @@ sunDir = 100 * [cos(el)*cos(az), cos(el)*sin(az), sin(el)];
 thisR.lights = s2r.sunSkyLights(sunDir, 0.18 * sin(el) / pi);   % sky = 18% of the sun's horizontal E
 meta = jsondecode(fileread(fullfile(p.scenes, sceneName, 'scene_meta.json')));
 T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, ...
-    'distance_m', meta.height_m - 0.431, 'meanLuminance', 6000);   % blur at the payload top (431 mm)
+    'distance_m', meta.height_m - s2r.payloadGeometry().top_z_m, 'meanLuminance', 6000);   % focus on the payload top
 save(fullfile(outDir, 'twin.mat'), '-struct', 'T', '-v7.3');
 fprintf('wrote %s\n', outDir);
 end

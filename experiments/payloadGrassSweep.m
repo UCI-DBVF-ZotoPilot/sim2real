@@ -30,7 +30,8 @@ s2r.isetInit();
 p = s2r.paths();
 python = s2r.config().python;
 sceneName = 'payload_grass';
-at = [30.48 0]; lift = 0.03; zTop = 0.405 + lift;
+g = s2r.payloadGeometry();
+at = [30.48 0]; lift = g.lift_on_grass_m; zRing = g.ring_z_m + lift;
 cal = jsondecode(fileread(p.intrinsics));
 fx = cal.camera_matrix(1, 1);
 W = 1280; H = 800;
@@ -71,13 +72,13 @@ for i = idx
     end
     h = P(i, 1); u = P(i, 2); v = P(i, 3); yaw = P(i, 4);
     if isnan(u)                                             % shadow pose: payload where the drone's shadow lands
-        off = -(h + 0.03 - zTop) / tand(el) * [sind(az) cosd(az)];
+        off = -(h + 0.03 - zRing) / tand(el) * [sind(az) cosd(az)];
         name = sprintf('h%05.2f_shadow_on_payload', h);
     else
         name = sprintf('h%05.2f_u%+.2f_v%+.2f', h, u, v);
-        rpx = 0.23 * fx / (h - zTop);
+        rpx = 0.23 * fx / (h - zRing);
         px = u * (W / 2 - rpx - 10); py = v * (H / 2 - rpx - 10);
-        off = [px py] * (h - zTop) / fx;                    % payload relative to the camera, metres
+        off = [px py] * (h - zRing) / fx;                    % payload relative to the camera, metres
     end
     outDir = fullfile(p.renders, opts.Out, name);
     if isfile(fullfile(outDir, '3_mjpeg.png')), fprintf('[grass] %s done, skipping\n', name); continue; end
@@ -92,11 +93,11 @@ for i = idx
     cam = [at - off, h];
     thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', [0 1 0]);
     fprintf('\n[grass] %d/%d %s: height %.2f m, payload offset [%.2f %.2f] m (%.1f deg off nadir), yaw %.0f\n', ...
-        i, size(P, 1), name, h, off, atand(norm(off) / (h - zTop)), yaw);
-    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - zTop, ...
+        i, size(P, 1), name, h, off, atand(norm(off) / (h - zRing)), yaw);
+    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - zRing, ...
         'meanLuminance', -1, 'radianceScale', radianceScale);
     s2r.writeJson(fullfile(outDir, 'pose.json'), struct('height_m', h, 'offset_m', off, 'yaw_deg', yaw, ...
-        'u', u, 'v', v, 'lift_m', lift, 'camera_m', cam, 'off_nadir_deg', atand(norm(off) / (h - zTop)), ...
+        'u', u, 'v', v, 'lift_m', lift, 'camera_m', cam, 'off_nadir_deg', atand(norm(off) / (h - zRing)), ...
         'exposure_s', T.exposure_s, 'spp', opts.Spp, 'radiance_scale', radianceScale, 'rings', opts.Rings, ...
         'floor', opts.Floor));
     copyfile(T.exr, fullfile(outDir, 'radiance.exr'));     % for camera-only re-runs (payloadIdExtremes)

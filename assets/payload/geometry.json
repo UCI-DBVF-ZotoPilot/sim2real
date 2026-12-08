@@ -1,0 +1,9 @@
+{
+  "_doc": "Payload dimensions used by the scene writers, the evaluation and the MATLAB studies (metres, payload frame: origin at the centre of the bottom face, +z up). Derived from meshes/ (s2r.scene.step_mesh); update them together.",
+  "top_z_m": 0.431,
+  "_top_z_m": "highest point: the funnel rim (payload funnel_Part2 bbox max z = 0.4309). Lens focus distance is camera height minus this.",
+  "ring_z_m": 0.405,
+  "_ring_z_m": "funnel cone height at plan-view r ~ 9 cm (mesh profile): the plane where the painted rings are measured.",
+  "lift_on_grass_m": 0.03,
+  "_lift_on_grass_m": "how far the payload sits above the soil plane when resting on the mown sward (~6.4 cm blades, compressed). APPROXIMATE."
+}

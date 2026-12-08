@@ -3,9 +3,7 @@
     .venv/Scripts/python.exe -m s2r.scene.payload_field [--field paint_base] [--out payload_grass]
                                                          [--at 30.48 0] [--yaw-deg 0] [--lift-m 0.03]
 
-Same payload model as s2r.scene.payload_ground (black plastic 5%, carbon plates 4%, matte TiO2-white rings
-painted on the funnel cone through a top-down planar map in the payload's own frame), with names
-prefixed "pl_" so they can't clash with the field's materials (the field has its own paint_white).
+Same payload model as s2r.scene.payload_ground (s2r.scene.payload_model: materials, painted rings).
 The payload sits --lift-m above the soil plane, resting on the mown sward (~6.4 cm tall blades,
 compressed; APPROXIMATE). The field folder is copied once; later calls only rewrite
 payload_world.pbrt (pose/yaw) and the main file. The main file is the field's own header
@@ -18,8 +16,8 @@ import math
 import shutil
 
 import numpy as np
-from PIL import Image
 from s2r.paths import MESHES, SCENES, STOP_FILE
+from s2r.scene import payload_model as pm
 
 if STOP_FILE.exists():   # graceful stop between renders (never kill a running pbrt)
     raise SystemExit("STOP_SWEEP present: stopping the sweep before the next render")
@@ -28,7 +26,7 @@ ap.add_argument("--field", default="paint_base")
 ap.add_argument("--out", default="payload_grass")
 ap.add_argument("--at", type=float, nargs=2, default=(30.48, 0.0), help="payload centre, field metres (x east, y north)")
 ap.add_argument("--yaw-deg", type=float, default=0.0)
-ap.add_argument("--lift-m", type=float, default=0.03)
+ap.add_argument("--lift-m", type=float, default=pm.GEOMETRY["lift_on_grass_m"])
 ap.add_argument("--rings", default="0.055:0.075,0.095:0.125",
                 help='funnel paint: "r0:r1" white annuli (m), "r0:r1@kN" = N white sectors (50%% duty), or "none"')
 ap.add_argument("--floor", default="none", help="hole-floor paint (casing top under the throat, r < 0.044), same syntax")
@@ -49,62 +47,10 @@ for p in manifest["parts"]:
     if not dst.is_file():
         shutil.copy2(MESHES / p["file"], dst)
 
-def parse(spec):
-    out_ = []
-    for b in ([] if spec == "none" else spec.split(",")):
-        rad, _, k = b.partition("@k")
-        r0, r1 = map(float, rad.split(":"))
-        out_.append((r0, r1, int(k) if k else 0))
-    return out_
-
-
-def paint_map(bb, path):
-    """Binary top-down paint map, 32 cm square centred on the payload axis. Sectors start at +x."""
-    xs = (np.arange(NPX) + 0.5) / NPX * 2 * HALF - HALF
-    X, Y = np.meshgrid(xs, xs)
-    rr, th = np.hypot(X, Y), np.arctan2(Y, X)
-    m = np.zeros_like(rr, bool)
-    for r0, r1, k in bb:
-        m |= (rr >= r0) & (rr < r1) & ((np.sin(k * th) >= 0) if k else True)
-    Image.fromarray((m * 255).astype(np.uint8)).save(path)
-
-
-HALF, NPX = 0.16, 1280
-bands, floor = parse(a.rings), parse(a.floor)
-if bands:
-    paint_map(bands, out / "textures" / "payload_rings.png")
-if floor:
-    paint_map(floor, out / "textures" / "payload_floor.png")
-
-yaw = math.radians(a.yaw_deg)
-c, s = math.cos(yaw), math.sin(yaw)
-x0, y0 = a.at
-xf = f"{c} {s} 0 0  {-s} {c} 0 0  0 0 1 0  {x0} {y0} {a.lift_m} 1"     # column-major
-L = ["# payload (s2r.scene.payload_field)",
-     'MakeNamedMaterial "pl_black" "string type" "coateddiffuse" "spectrum reflectance" [395 0.05 1005 0.05] "float roughness" [0.2]',
-     'MakeNamedMaterial "pl_carbon" "string type" "coateddiffuse" "spectrum reflectance" [395 0.04 1005 0.04] "float roughness" [0.1]',
-     'MakeNamedMaterial "pl_paint_white" "string type" "diffuse" "spectrum reflectance" [395 0.50 420 0.75 450 0.82 500 0.85 '
-     '600 0.86 700 0.86 830 0.86 900 0.86 1005 0.85]',
-     "AttributeBegin", f"\tTransform [{xf}]"]
-if bands:
-    L += [f'\tTexture "pl_ringmap" "float" "imagemap" "string filename" "textures/payload_rings.png" "string wrap" "clamp" '
-          f'"string mapping" "planar" "vector3 v1" [{1 / (2 * HALF):.8g} 0 0] "vector3 v2" [0 {1 / (2 * HALF):.8g} 0] '
-          '"float udelta" [0.5] "float vdelta" [0.5]',
-          '\tMakeNamedMaterial "pl_funnel_rings" "string type" "mix" "string materials" ["pl_black" "pl_paint_white"] '
-          '"texture amount" "pl_ringmap"']
-if floor:
-    L += [f'\tTexture "pl_floormap" "float" "imagemap" "string filename" "textures/payload_floor.png" "string wrap" "clamp" '
-          f'"string mapping" "planar" "vector3 v1" [{1 / (2 * HALF):.8g} 0 0] "vector3 v2" [0 {1 / (2 * HALF):.8g} 0] '
-          '"float udelta" [0.5] "float vdelta" [0.5]',
-          '\tMakeNamedMaterial "pl_floor_rings" "string type" "mix" "string materials" ["pl_black" "pl_paint_white"] '
-          '"texture amount" "pl_floormap"']
-for p in manifest["parts"]:
-    mat = ("pl_funnel_rings" if (p["name"] == "payload funnel_Part2" and bands)
-           else "pl_floor_rings" if (p["name"] == "outer casing_Part1" and floor)
-           else "pl_carbon" if "carbon" in p["name"].lower() else "pl_black")
-    L += ["\tAttributeBegin", f'\t\tNamedMaterial "{mat}"',
-          f'\t\tShape "plymesh" "string filename" ["geometry/payload/{p["file"]}"]', "\tAttributeEnd"]
-L += ["AttributeEnd"]
+paint = {"rings": pm.parse_bands(a.rings), "floor": pm.parse_bands(a.floor)}
+pm.write_textures(paint, out / "textures")
+L = ["# payload (s2r.scene.payload_field)", *pm.material_lines(),
+     *pm.payload_block(manifest["parts"], pm.transform(a.yaw_deg, *a.at, a.lift_m), paint, "geometry/payload")]
 if a.drone:
     # flat X-quad silhouette just above the camera: invisible to the down-looking camera, but it blocks sun
     # and sky like the real airframe. Body 0.20 m square, 3 cm arms, props as partly opaque disks (spinning
@@ -142,6 +88,6 @@ meta = json.loads((src / "scene_meta.json").read_text())
 meta["payload"] = dict(at_m=list(a.at), yaw_deg=a.yaw_deg, lift_m=a.lift_m, rings=a.rings, floor=a.floor,
                        drone=dict(at_m=a.drone, diag_m=a.drone_diag, prop_m=a.drone_prop)
                        if a.drone else None)
-meta["ring_bands_m"] = [b[:2] for b in bands]
+meta["ring_bands_m"] = [b[:2] for b in paint["rings"]]
 (out / "scene_meta.json").write_text(json.dumps(meta, indent=1))
 print(f"wrote {out / (a.out + '.pbrt')}: payload at {a.at} m, yaw {a.yaw_deg:.0f}, lift {a.lift_m} m")

@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"                         # versioned inputs (assets/README.md)
 STEP = ASSETS / "payload" / "FullAssembly.STEP"
 MESHES = ASSETS / "payload" / "meshes"
+PAYLOAD_GEOMETRY = ASSETS / "payload" / "geometry.json"   # payload dimensions (top, ring plane, lift)
 CAMERA = ASSETS / "camera"
 INTRINSICS = CAMERA / "calibration" / "combined" / "intrinsics.json"
 SPECTRA = ASSETS / "spectra"
