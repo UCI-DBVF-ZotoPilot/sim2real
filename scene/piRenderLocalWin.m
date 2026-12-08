@@ -27,11 +27,12 @@ sceneDir = thisR.get('output folder');
 if ~isfolder(fullfile(sceneDir, 'renderings')), mkdir(fullfile(sceneDir, 'renderings')); end
 exrFile = fullfile(sceneDir, 'renderings', [base '.exr']);
 
-exe = getenv('PBRT_EXE');
-if isempty(exe)
-    % NIR build first (395-1005 nm, 61 bands: the B0332 has no IR-cut filter), else visible-only.
-    exe = '%USERPROFILE%\projects\pbrt-v4-cu129\build_nir\pbrt.exe';
-    if ~isfile(exe), exe = '%USERPROFILE%\projects\pbrt-v4-cu129\build\pbrt.exe'; end
+% pbrt.exe: PBRT_EXE, else the first config candidate that exists (sim2real.local.json lists the NIR
+% build first: 395-1005 nm, 61 bands, as the B0332 has no IR-cut filter), else Docker.
+cfg = s2r.config();
+exe = getenv('PBRT_EXE'); bands = 31; if contains(exe, 'build_nir'), bands = 61; end
+for c = cfg.pbrt(:)'
+    if isempty(exe) && isfile(c.exe), exe = c.exe; bands = c.bands; end
 end
 if strcmpi(exe, 'docker') || ~isfile(exe), exe = ''; end
 if ~isempty(exe)
@@ -40,8 +41,7 @@ if ~isempty(exe)
         if thisR.get('rays per pixel') >= 80, dev = 'gpu'; else, dev = 'cpu'; end
     end
     here = fileparts(mfilename('fullpath'));
-    python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
-    bands = 31; if contains(exe, 'build_nir'), bands = 61; end
+    python = cfg.python;
     % GPU-safety gates (sim2real/RESUME.md "GPU safety"). Every launch, CPU or GPU:
     %  1. lint the exact file pbrt will read: allowlisted features only, known crashers, spectral
     %     range, memory/time budgets (scene/lint_pbrt_gpu.py)

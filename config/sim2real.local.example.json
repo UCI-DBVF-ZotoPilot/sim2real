@@ -1,0 +1,6 @@
+{
+  "pbrt": [
+    {"exe": "C:/path/to/pbrt-v4/build_nir/pbrt.exe", "bands": 61},
+    {"exe": "C:/path/to/pbrt-v4/build/pbrt.exe", "bands": 31}
+  ]
+}

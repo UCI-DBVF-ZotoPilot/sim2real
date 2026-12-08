@@ -2,7 +2,7 @@
 % Run: matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\sensor\test_nir_chain.m')"
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(here, fullfile(here, '..', 'scene'));
+addpath(here, fullfile(here, '..', 'scene'), fullfile(here, '..', 'matlab'));
 ok = true;
 
 % 1. The sensor sees NIR: QE x filters at 850/940 nm equals the OV9281 curve (no hidden IR cut).

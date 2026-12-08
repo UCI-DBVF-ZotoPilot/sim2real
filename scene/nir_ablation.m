@@ -12,7 +12,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD'); if isempty(FIELD), FIELD = 'field_nir_base'; end
 VIEWS = getenv('VIEWS');
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');

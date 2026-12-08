@@ -9,7 +9,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_pose';

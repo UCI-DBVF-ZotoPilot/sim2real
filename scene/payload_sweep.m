@@ -14,7 +14,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload_scene'; end   % e.g. payload_scene_norings
 thisR = piRead(fullfile(here, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));

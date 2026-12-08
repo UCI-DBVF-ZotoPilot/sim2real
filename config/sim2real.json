@@ -1,0 +1,6 @@
+{
+  "_doc": "Machine settings for sim2real. Defaults for every machine; put your own paths in config/sim2real.local.json (not versioned, same keys, overrides these). Relative paths are relative to the sim2real folder.",
+  "pbrt": [],
+  "_pbrt": "pbrt executables to try in order, each {\"exe\": path, \"bands\": spectral bands it was built with (61 = NIR build 395-1005 nm, 31 = stock 400-700 nm)}. Empty or none found: Docker (ISETDocker prefs). The PBRT_EXE environment variable still overrides.",
+  "python": ".venv/Scripts/python.exe"
+}

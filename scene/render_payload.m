@@ -15,7 +15,7 @@ sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload
 pbrtFile = fullfile(here, sceneName, [sceneName '.pbrt']);
 outDir = fullfile(here, 'renders', sceneName);
 if ~isfolder(outDir), mkdir(outDir); end
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 
 % Renderer: piRenderLocalWin uses the native pbrt.exe (%USERPROFILE%\projects\pbrt-v4-cu129) when
 % present - GPU at >= 80 spp, CPU below (PBRT_DEVICE overrides) - else Docker. The Docker prefs below

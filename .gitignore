@@ -15,3 +15,5 @@ tests/regression/_out/
 work/
 # built by a separate session; added once it finishes
 vision/
+# machine-specific settings
+config/*.local.json

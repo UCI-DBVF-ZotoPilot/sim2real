@@ -7,7 +7,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 sceneName = 'payload_grass';
 zTop = 0.405 + 0.03;

@@ -17,7 +17,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(fullfile(here, '..', 'sensor'));
+addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD');
 if isempty(FIELD), FIELD = 'field_scene'; end
 VIEWS = getenv('VIEWS');
