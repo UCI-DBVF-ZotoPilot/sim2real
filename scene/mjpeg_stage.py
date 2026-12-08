@@ -5,7 +5,7 @@ capture/probe_camera.py -> assets/camera/mjpeg/b0332_probe.json; about IJG quali
 is monochrome, so only the luma table carries the image (chroma is flat); a single-component JPEG
 with the measured luma table reproduces the luma artefacts.
 
-    python scene/mjpeg_stage.py scene/renders/payload_scene/2_sensor_dn.png
+    python scene/mjpeg_stage.py work/renders/payload_scene/2_sensor_dn.png
 writes 3_mjpeg.jpg (the compressed frame) and 3_mjpeg.png (decoded, what the Jetson sees) beside it.
 """
 import io

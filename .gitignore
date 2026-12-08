@@ -2,17 +2,9 @@
 .venv/
 __pycache__/
 *.pyc
-# generated: renders and written scenes (regenerable; moving to work/ in the refactor)
-scene/renders/
-scene/field_*/
-scene/paint_*/
-scene/sward_*/
-scene/payload_grass/
-scene/payload_pose/
-scene/payload_scene*/
-scene/_regression_scene/
-tests/regression/_out/
+# generated: written scenes and renders (regenerable)
 work/
+tests/regression/_out/
 # built by a separate session; added once it finishes
 vision/
 # machine-specific settings

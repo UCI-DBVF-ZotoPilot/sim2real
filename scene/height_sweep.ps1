@@ -8,14 +8,14 @@ $env:PATH = "C:\Program Files\Docker\Docker\resources\bin;$env:PATH"
 $env:PREVIEW = '0'; $env:SPP = "$Spp"
 foreach ($h in $Heights) {
     $tag = 'h_{0:00.00}m' -f $h
-    $dst = Join-Path $here "renders\sweep\$tag"
+    $dst = Join-Path $here "..\work\renders\sweep\$tag"
     New-Item -ItemType Directory -Force $dst | Out-Null
     & $py (Join-Path $here 'write_pbrt_scene.py') --height-m $h | Out-Null
     $t = Measure-Command {
         matlab -batch "try, run('$here\render_payload.m'), catch e, disp(getReport(e)), exit(1), end" 2>&1 |
             Select-String 'pbrt finished|optics\]|sensor:|Error' | ForEach-Object { "  $($_.Line.Trim())" } | Write-Host
     }
-    Copy-Item (Join-Path $here 'renders\payload_scene\*.png') $dst -Force
+    Copy-Item (Join-Path $here '..\work\renders\payload_scene\*.png') $dst -Force
     & $py (Join-Path $here 'mjpeg_stage.py') (Join-Path $dst '2_sensor_dn.png') | Select-Object -First 1 | ForEach-Object { "  $_" }
     "{0}: done in {1:N0} s" -f $tag, $t.TotalSeconds
 }

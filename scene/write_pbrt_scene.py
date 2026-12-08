@@ -35,7 +35,7 @@ ap.add_argument("--height-m", type=float, default=9.144, help="camera height abo
 ap.add_argument("--offset-m", type=float, nargs=2, default=(0.0, 0.0), help="payload offset on the ground (x, y)")
 ap.add_argument("--yaw-deg", type=float, default=0.0, help="payload rotation about the vertical")
 ap.add_argument("--spp", type=int, default=256, help="samples per pixel")
-ap.add_argument("--out", type=Path, default=here / "payload_scene")
+ap.add_argument("--out", type=Path, default=here.parent / "work" / "scenes" / "payload_scene")
 ap.add_argument("--rings", default="0.055:0.075,0.095:0.125",
                 help="white bands r0:r1 (plan-view metres), comma-separated; 'none' = plain black funnel")
 args = ap.parse_args()

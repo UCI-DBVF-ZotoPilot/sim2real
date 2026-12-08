@@ -1,6 +1,6 @@
 """Contact sheet of payload_pose renders for one height (or all done): detection overlays + full frames.
 
-    .venv/Scripts/python.exe scene/pose_sheet.py [HEIGHT_M]   -> renders/payload_pose/sheet_h<H>.png
+    .venv/Scripts/python.exe scene/pose_sheet.py [HEIGHT_M]   -> work/renders/payload_pose/sheet_h<H>.png
 Run evaluate_payload.py first (it writes overlay_payload.png + payload_eval.json per pose).
 """
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-root = Path(__file__).resolve().parent / "renders" / (sys.argv[2] if len(sys.argv) > 2 else "payload_pose")
+root = Path(__file__).resolve().parents[1] / "work" / "renders" / (sys.argv[2] if len(sys.argv) > 2 else "payload_pose")
 hsel = float(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] not in ("", "all") else None
 tiles = []
 for d in sorted(root.glob("h*")):

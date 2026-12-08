@@ -7,6 +7,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 sceneName = 'payload_grass';
@@ -26,8 +27,8 @@ V = { ...
     'gain_x10_ae_050', {'sGain', 10.5, 'aeTarget', 50};
     'gain_x10_g500',   {'sGain', 10.5, 'gamma', 500};
     'linear',          {'toneCurve', false}};
-D = dir(fullfile(here, 'renders', 'payload_idx_A*', 'h*', 'radiance.exr'));
-thisR = piRead(fullfile(here, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
+D = dir(fullfile(work, 'renders', 'payload_idx_A*', 'h*', 'radiance.exr'));
+thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
 for j = 1:numel(D)
     [~, design] = fileparts(fileparts(D(j).folder)); [~, pose] = fileparts(D(j).folder);
@@ -36,7 +37,7 @@ for j = 1:numel(D)
     thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', [0 1 0]);
     for i = 1:size(V, 1)
         if isfile(fullfile(here, 'STOP_SWEEP')), fprintf('[extremes] STOP_SWEEP found\n'); return; end
-        outDir = fullfile(here, 'renders', 'payload_idx_extremes', ...
+        outDir = fullfile(work, 'renders', 'payload_idx_extremes', ...
             sprintf('%s_%s_%s', strrep(design, 'payload_idx_', ''), pose, V{i, 1}));
         if isfile(fullfile(outDir, '3_mjpeg.png')), continue; end
         rng(i);
@@ -50,4 +51,4 @@ for j = 1:numel(D)
         if st ~= 0, warning('mjpeg stage failed: %s', msg); end
     end
 end
-fprintf('[extremes] wrote %s\n', fullfile(here, 'renders', 'payload_idx_extremes'));
+fprintf('[extremes] wrote %s\n', fullfile(work, 'renders', 'payload_idx_extremes'));

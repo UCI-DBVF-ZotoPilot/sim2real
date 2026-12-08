@@ -1,7 +1,12 @@
 # sim2real: current state (2026-12-06)
 
-**To resume:** say *"resume sim2real from RESUME.md"*. Nothing is committed (by request). How we got
-here, including the dead ends, is in `DEVELOPMENT.md`.
+**To resume:** say *"resume sim2real from RESUME.md"*. How we got here, including the dead ends, is
+in `DEVELOPMENT.md`.
+
+**Layout since the 2026-12-08 refactor** (local git repo, no remote; plan in `REFACTOR_PLAN.md`):
+inputs in `assets/` (see `assets/README.md`), machine paths in `config/`, generated scenes in
+`work/scenes/`, renders in `work/renders/`, graceful sweep stop file `work/STOP_SWEEP`. Older notes
+below say `renders/...` and `scene/<scene>`: read those as `work/renders/...` and `work/scenes/<scene>`.
 
 ## What works
 - **Camera measurements:**

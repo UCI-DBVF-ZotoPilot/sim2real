@@ -2,7 +2,7 @@
 400-700 nm only (renders/<field>_vis, PBRT_EXE=build\\pbrt.exe). Writes renders/<field>/nir_vs_vis.md
 and a side-by-side image per view.
 
-  python scene/compare_nir.py scene/renders/field_nir_base
+  python scene/compare_nir.py work/renders/field_nir_base
 """
 import json
 import sys

@@ -34,7 +34,7 @@ fprintf('950/550 nm ratio: sun %.2f, sky %.3f; range %d-%d nm\n', r(sv), r(kv), 
 ok = ok & sw(end) >= 1005 & r(kv) < 0.4 * r(sv);   % 9000 K blackbody (old sky): 0.26
 
 % 4. ISET3d keeps the payload's spectral materials and the tabulated lights through piRead/piWrite.
-R = piRead(fullfile(here, '..', 'scene', 'payload_scene', 'payload_scene.pbrt'));
+R = piRead(fullfile(here, '..', 'work', 'scenes', 'payload_scene', 'payload_scene.pbrt'));
 R.set('outputfile', fullfile(piRootPath, 'local', 'payload_scene_test', 'payload_scene_test.pbrt'));
 R.set('light', piLightCreate('sun', 'type', 'distant', 'spd', sun, 'specscale', 1), 'add');
 piWrite(R);

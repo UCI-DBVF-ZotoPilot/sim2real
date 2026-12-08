@@ -9,6 +9,7 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
@@ -32,12 +33,12 @@ el = deg2rad(50); az = deg2rad(30);                          % same lights as re
 sunDir = 100 * [cos(el) * cos(az), cos(el) * sin(az), sin(el)];
 [sunSpd, skySpd] = sunSkySpectra();
 for i = idx
-    if isfile(fullfile(here, 'STOP_SWEEP'))                % graceful stop between renders
+    if isfile(fullfile(work, 'STOP_SWEEP'))                % graceful stop between renders
         fprintf('[sweep] STOP_SWEEP found, stopping before pose %d\n', i); break
     end
     h = P(i, 1); u = P(i, 2); v = P(i, 3); yaw = P(i, 4);
     name = sprintf('h%05.2f_u%+.2f_v%+.2f', h, u, v);
-    outDir = fullfile(here, 'renders', sceneName, name);
+    outDir = fullfile(work, 'renders', sceneName, name);
     if isfile(fullfile(outDir, '3_mjpeg.png')), fprintf('[pose] %s done, skipping\n', name); continue; end
     zTop = 0.405;
     rpx = 0.23 * fx / (h - zTop);                            % bottom-plate radius in px (upper bound)
@@ -46,7 +47,7 @@ for i = idx
     [st, msg] = system(sprintf('"%s" "%s" --height-m %.4f --offset-m %.5f %.5f --yaw-deg %.2f --spp %d --out "%s"', ...
         python, fullfile(here, 'write_pbrt_scene.py'), h, off(1), off(2), yaw, spp, fullfile(here, sceneName)));
     if st ~= 0, error('write_pbrt_scene failed: %s', msg); end
-    thisR = piRead(fullfile(here, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
+    thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
     thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
     thisR.lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
                         'cameracoordinate', false, 'from', sunDir, 'to', [0 0 0]), ...
@@ -61,4 +62,4 @@ for i = idx
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end
-fprintf('[pose] wrote %s\n', fullfile(here, 'renders', sceneName));
+fprintf('[pose] wrote %s\n', fullfile(work, 'renders', sceneName));

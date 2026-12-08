@@ -11,9 +11,10 @@
 
 ieInit;                                  % clears variables, so it goes first
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload_scene'; end   % e.g. payload_scene_norings
-pbrtFile = fullfile(here, sceneName, [sceneName '.pbrt']);
-outDir = fullfile(here, 'renders', sceneName);
+pbrtFile = fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']);
+outDir = fullfile(work, 'renders', sceneName);
 if ~isfolder(outDir), mkdir(outDir); end
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 
@@ -54,7 +55,7 @@ thisR.lights = {sun, sky};      % Copy recipe: piWrite Includes the lights file 
 
 % Render + twin (overscan, distortion, defocus blur at this height, OV9281 sensor): twinRender.m.
 % The scene is scaled to ~6000 cd/m^2 mean (sunny day, 20% ground).
-meta = jsondecode(fileread(fullfile(here, sceneName, 'scene_meta.json')));
+meta = jsondecode(fileread(fullfile(work, 'scenes', sceneName, 'scene_meta.json')));
 T = twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, ...
     'distance_m', meta.height_m - 0.431, 'meanLuminance', 6000);   % blur at the payload top (431 mm)
 save(fullfile(outDir, 'twin.mat'), '-struct', 'T', '-v7.3');

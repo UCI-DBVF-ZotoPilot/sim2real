@@ -10,13 +10,14 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_grass';
 paint = getenv('RINGS'); if isempty(paint), paint = '0.055:0.075,0.095:0.125'; end   % payload_into_field.py --rings
 floorPaint = getenv('FLOOR'); if isempty(floorPaint), floorPaint = 'none'; end           % --floor (hole floor)
-outName = getenv('GRASS_OUT'); if isempty(outName), outName = sceneName; end            % renders/<outName>
+outName = getenv('GRASS_OUT'); if isempty(outName), outName = sceneName; end            % work/renders/<outName>
 at = [30.48 0]; lift = 0.03; zTop = 0.405 + lift;
 cal = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'calibration', 'combined', 'intrinsics.json')));
 fx = cal.camera_matrix(1, 1);
@@ -37,7 +38,7 @@ if isempty(sel) || strcmpi(sel, 'all'), idx = 1:size(P, 1); else, idx = str2num(
 setpref('ISETDocker', 'workDir', fullfile(piRootPath, 'local'));
 
 system(sprintf('"%s" "%s" --yaw-deg 0', python, fullfile(here, 'payload_into_field.py')));
-meta = jsondecode(fileread(fullfile(here, sceneName, 'scene_meta.json')));
+meta = jsondecode(fileread(fullfile(work, 'scenes', sceneName, 'scene_meta.json')));
 el = meta.sun_elevation_deg; az = meta.sun_azimuth_deg;
 % sun override, e.g. midsummer noon at the site (2027-06-21 13:00 EDT: el 73.81, az 174.4, 121850 lx from
 % write_field_scene.py's own NOAA + clear-sky model): SUN="73.81 174.4 121850"
@@ -56,8 +57,9 @@ sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];
 lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
               'cameracoordinate', false, 'from', sunDir, 'to', [0 0 0]), ...
           piLightCreate('sky', 'type', 'infinite', 'spd', skySpd, 'specscale', meta.sky_fraction * sind(el) / pi)};
-[refDir, refName] = fileparts(meta.white_reference);
-R = piRead(meta.white_reference, 'exporter', 'Copy');
+wref = fullfile(work, 'scenes', sceneName, meta.white_reference);   % relative to the scene folder
+[~, refName] = fileparts(wref);
+R = piRead(wref, 'exporter', 'Copy');
 R.set('outputfile', fullfile(piRootPath, 'local', refName, [refName '.pbrt']));
 R.lights = lights;
 piWrite(R); piLightWrite(R);
@@ -65,7 +67,7 @@ refScene = readRadianceEXR(piRenderLocalWin(R), R);
 radianceScale = (meta.illuminance_lux / pi) / sceneGet(refScene, 'mean luminance');
 
 for i = idx
-    if isfile(fullfile(here, 'STOP_SWEEP'))                % graceful stop between renders
+    if isfile(fullfile(work, 'STOP_SWEEP'))                % graceful stop between renders
         fprintf('[sweep] STOP_SWEEP found, stopping before pose %d\n', i); break
     end
     h = P(i, 1); u = P(i, 2); v = P(i, 3); yaw = P(i, 4);
@@ -78,14 +80,14 @@ for i = idx
         px = u * (W / 2 - rpx - 10); py = v * (H / 2 - rpx - 10);
         off = [px py] * (h - zTop) / fx;                    % payload relative to the camera, metres
     end
-    outDir = fullfile(here, 'renders', outName, name);
+    outDir = fullfile(work, 'renders', outName, name);
     if isfile(fullfile(outDir, '3_mjpeg.png')), fprintf('[grass] %s done, skipping\n', name); continue; end
     droneArg = '';
     if drone, droneArg = sprintf(' --drone %.4f %.4f %.4f', at - off, h); end
     [st, msg] = system(sprintf('"%s" "%s" --yaw-deg %.2f --lift-m %.3f --at %.4f %.4f --rings %s --floor %s%s', python, ...
         fullfile(here, 'payload_into_field.py'), yaw, lift, at, paint, floorPaint, droneArg));
     if st ~= 0, error('payload_into_field failed: %s', msg); end
-    thisR = piRead(fullfile(here, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
+    thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
     thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
     thisR.lights = lights;
     cam = [at - off, h];
@@ -104,4 +106,4 @@ for i = idx
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end
-fprintf('[grass] wrote %s\n', fullfile(here, 'renders', outName));
+fprintf('[grass] wrote %s\n', fullfile(work, 'renders', outName));

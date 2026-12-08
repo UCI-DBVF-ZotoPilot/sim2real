@@ -1,6 +1,6 @@
 """Find the payload's concentric white rings in mock B0332 frames and score the centre estimate.
 
-    .venv/Scripts/python.exe scene/evaluate_payload.py scene/renders/payload_sweep [--scene payload_scene]
+    .venv/Scripts/python.exe scene/evaluate_payload.py work/renders/payload_sweep [--scene payload_scene]
 
 Detector (generic, and it never uses an absolute DN threshold, because the camera's tone curve, AE
 and GAMMA move every level):
@@ -25,13 +25,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from evaluate_field import ROOT, camera_pose, project
+from evaluate_field import ROOT, SCENES, camera_pose, project
 
 ap = argparse.ArgumentParser()
 ap.add_argument("sweep", type=Path)
-ap.add_argument("--scene", default="payload_scene")
+ap.add_argument("--scene", default="payload_scene", help="scene name under work/scenes, or a scene folder")
 a = ap.parse_args()
-meta = json.loads((ROOT / "scene" / a.scene / "scene_meta.json").read_text())
+meta = json.loads((SCENES / a.scene / "scene_meta.json").read_text())   # an absolute a.scene wins
 cal = json.loads((ROOT / "assets/camera/calibration/combined/intrinsics.json").read_text())
 K = np.array(cal["camera_matrix"], float)
 dist = np.array(cal["dist_coeffs"], float).ravel()

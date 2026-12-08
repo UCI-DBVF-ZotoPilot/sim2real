@@ -14,12 +14,13 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload_scene'; end   % e.g. payload_scene_norings
-thisR = piRead(fullfile(here, sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
+thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
-meta = jsondecode(fileread(fullfile(here, sceneName, 'scene_meta.json')));
-exr = fullfile(here, 'renders', sceneName, 'radiance.exr');
+meta = jsondecode(fileread(fullfile(work, 'scenes', sceneName, 'scene_meta.json')));
+exr = fullfile(work, 'renders', sceneName, 'radiance.exr');
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 V = { ...
     'base',            {};
@@ -38,7 +39,7 @@ V = { ...
     'linear',          {'toneCurve', false}};
 rng(1);                                                     % same noise draw per run
 for i = 1:size(V, 1)
-    outDir = fullfile(here, 'renders', ['payload_sweep' strrep(sceneName, 'payload_scene', '')], V{i, 1});
+    outDir = fullfile(work, 'renders', ['payload_sweep' strrep(sceneName, 'payload_scene', '')], V{i, 1});
     rng(i);
     T = twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', meta.height_m - 0.431, ...
         'meanLuminance', 6000, 'exr', exr, V{i, 2}{:});
@@ -49,4 +50,4 @@ for i = 1:size(V, 1)
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end
-fprintf('[sweep] wrote %s\n', fullfile(here, 'renders', 'payload_sweep'));
+fprintf('[sweep] wrote %s\n', fullfile(work, 'renders', 'payload_sweep'));

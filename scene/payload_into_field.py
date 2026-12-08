@@ -23,7 +23,8 @@ from PIL import Image
 
 here = Path(__file__).resolve().parent
 MESHES = here.parent / "assets" / "payload" / "meshes"
-if (here / "STOP_SWEEP").exists():   # graceful stop between renders (never kill a running pbrt)
+SCENES = here.parent / "work" / "scenes"
+if (here.parent / "work" / "STOP_SWEEP").exists():   # graceful stop between renders (never kill a running pbrt)
     raise SystemExit("STOP_SWEEP present: stopping the sweep before the next render")
 ap = argparse.ArgumentParser()
 ap.add_argument("--field", default="paint_base")
@@ -41,7 +42,7 @@ ap.add_argument("--drone-prop", type=float, default=0.254, help="prop diameter, 
 
 a = ap.parse_args()
 
-src, out = here / a.field, here / a.out
+src, out = SCENES / a.field, SCENES / a.out
 if not out.is_dir():
     shutil.copytree(src, out, ignore=shutil.ignore_patterns(f"{a.field}.pbrt", f"{a.field}.exr"))
 manifest = json.loads((MESHES / "manifest.json").read_text())

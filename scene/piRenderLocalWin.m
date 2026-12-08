@@ -102,7 +102,7 @@ else
 end
 fprintf('[render] %s\n', cmd);
 % Peak GPU memory during GPU renders: one long-lived nvidia-smi sampler (a single NVML session,
-% not repeated launches), stopped after pbrt exits. Logged to renders/vram_log.csv to recalibrate
+% not repeated launches), stopped after pbrt exits. Logged to work/renders/vram_log.csv to recalibrate
 % the lint's memory model against reality.
 sampling = ~isempty(exe) && strcmp(dev, 'gpu');
 if sampling
@@ -121,7 +121,7 @@ if sampling
     v = []; if isfile(vfile), v = readmatrix(vfile); delete(vfile); end
     if ~isempty(v)
         fprintf('[render] GPU memory: peak %.0f MiB in use (lint estimate %.2f GiB for pbrt)\n', max(v), estGiB);
-        logf = fullfile(here, 'renders', 'vram_log.csv');
+        logf = fullfile(here, '..', 'work', 'renders', 'vram_log.csv');
         newf = ~isfile(logf); fid = fopen(logf, 'a');
         if newf, fprintf(fid, 'time,scene,bands,max_samples,est_gib,peak_mib,baseline_mib,seconds\n'); end
         fprintf(fid, '%s,%s,%d,%d,%.3f,%.0f,%.0f,%.1f\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'), base, bands, ...

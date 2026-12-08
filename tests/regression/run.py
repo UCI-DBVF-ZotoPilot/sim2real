@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PY = sys.executable
 OUT, GOLD, DATA = HERE / "_out", HERE / "golden", HERE / "data"
-REG_SCENE = ROOT / "scene" / "_regression_scene"        # temporary; removed at the start and end of each run
+REG_SCENE = ROOT / "work" / "scenes" / "_regression_scene"   # temporary; removed at the start and end of each run
 
 
 def run(cmd, **kw):
@@ -50,8 +50,7 @@ def sha(p):
 def g1():
     frames = OUT / "frames"
     shutil.copytree(DATA / "frames", frames)
-    rel = os.path.relpath(DATA / "meta", ROOT / "scene")          # evaluate_payload reads scene/<scene>/scene_meta.json
-    run([PY, ROOT / "scene/evaluate_payload.py", frames, "--scene", rel])
+    run([PY, ROOT / "scene/evaluate_payload.py", frames, "--scene", DATA / "meta"])
     run([PY, ROOT / "scene/decode_id2.py", frames, "--ks", "5,7,9"])
     res = {}
     for d in sorted(frames.iterdir()):
@@ -63,7 +62,7 @@ def g1():
 
 def g3():
     res = {}
-    # payload_into_field.py takes a plain scene name under scene/ (it names the main file after it)
+    # payload_into_field.py takes a plain scene name under work/scenes (it names the main file after it)
     run([PY, ROOT / "scene/payload_into_field.py", "--out", REG_SCENE.name, "--yaw-deg", "33", "--lift-m", "0.03",
          "--rings", "0.055:0.075,0.095:0.125,0.130:0.148@k9", "--floor", "0:0.005,0.010:0.025",
          "--drone", "30.0", "0.5", "10"])

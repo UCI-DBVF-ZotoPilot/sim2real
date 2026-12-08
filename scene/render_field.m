@@ -17,13 +17,14 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD');
 if isempty(FIELD), FIELD = 'field_scene'; end
 VIEWS = getenv('VIEWS');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 256; end
-meta = jsondecode(fileread(fullfile(here, FIELD, 'scene_meta.json')));
-outRoot = fullfile(here, 'renders', [FIELD getenv('OUTTAG')]);   % OUTTAG: e.g. '_vis' with PBRT_EXE=build\pbrt.exe
+meta = jsondecode(fileread(fullfile(work, 'scenes', FIELD, 'scene_meta.json')));
+outRoot = fullfile(work, 'renders', [FIELD getenv('OUTTAG')]);   % OUTTAG: e.g. '_vis' with PBRT_EXE=build\pbrt.exe
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 
 ft = 0.3048;
@@ -59,8 +60,9 @@ lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1,
               'specscale', meta.sky_fraction * sind(el) / pi)};        % sky E = fraction x sun's horizontal E
 
 % ---- absolute scale from the white reference -------------------------------------------------
-[refDir, refName] = fileparts(meta.white_reference);
-R = piRead(meta.white_reference, 'exporter', 'Copy');
+wref = fullfile(work, 'scenes', FIELD, meta.white_reference);       % relative to the scene folder
+[~, refName] = fileparts(wref);
+R = piRead(wref, 'exporter', 'Copy');
 R.set('outputfile', fullfile(piRootPath, 'local', refName, [refName '.pbrt']));
 R = addLights(R, lights);
 piWrite(R); piLightWrite(R);
@@ -71,7 +73,7 @@ fprintf('[field] sun el %.1f az %.1f deg, E %.0f lux; white ref %.4g cd/m2 -> sc
     el, az, meta.illuminance_lux, Lw, radianceScale);
 
 % ---- the views --------------------------------------------------------------------------------
-thisR = piRead(fullfile(here, FIELD, [FIELD '.pbrt']), 'exporter', 'Copy');
+thisR = piRead(fullfile(work, 'scenes', FIELD, [FIELD '.pbrt']), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', FIELD, [FIELD '.pbrt']));
 thisR = addLights(thisR, lights);
 for i = 1:size(V, 1)
@@ -79,7 +81,7 @@ for i = 1:size(V, 1)
     thisR.set('from', from); thisR.set('to', to); thisR.set('up', up);
     outDir = fullfile(outRoot, name);
     % SKIPDONE=1: resume an interrupted batch (skip views rendered after the scene was written)
-    vj = dir(fullfile(outDir, 'view.json')); sm = dir(fullfile(here, FIELD, 'scene_meta.json'));
+    vj = dir(fullfile(outDir, 'view.json')); sm = dir(fullfile(work, 'scenes', FIELD, 'scene_meta.json'));
     if ~isempty(getenv('SKIPDONE')) && ~isempty(vj) && vj.datenum > sm.datenum && ...
             isfile(fullfile(outDir, '3_mjpeg.png'))
         fprintf('[field] view %s: already rendered, skipping\n', name); continue

@@ -567,7 +567,7 @@ def main():
     ap.add_argument("--randomize", action="store_true",
                     help="draw the field state (dry/mustard/tall/dandelion amounts, noodles) from --seed")
     ap.add_argument("--field-json", type=Path, help="overrides for FIELD (field state)")
-    ap.add_argument("--out", type=Path, default=here / "field_scene")
+    ap.add_argument("--out", type=Path, default=here.parent / "work" / "scenes" / "field_scene")
     args = ap.parse_args()
 
     course = dict(COURSE)
@@ -827,7 +827,7 @@ def main():
         field=field, tile_kinds=kinds if args.grass == "blades" else {}, noodles=noodles,
         grass=args.grass, marks=mark_names, paint_maps=dict(paint_maps, box_m=list(pb), res_m=PAINT_RES),
         paint_exposure=q_info, fov_short_deg=fov_short, resolution=[w, h], spp=args.spp, seed=args.seed,
-        white_reference=str(ref / f"{ref.name}.pbrt"))
+        white_reference=f"../{ref.name}/{ref.name}.pbrt")   # relative to this scene folder
     (out / "scene_meta.json").write_text(json.dumps(meta, indent=2))
     print(f"wrote {out / (name + '.pbrt')}: {len(mark_names)} painted marks; sun el {el:.1f} deg az {az:.1f} deg; "
           f"E = {e_total / 1000:.0f} klx; grass {args.grass} ({n_inst} tiles)")

@@ -1,7 +1,7 @@
 """Small-scale look test for turf geometry: a 3 x 3 m patch of instanced tiles, rendered on the CPU
 (no GPU risk) from overhead and oblique cameras, old blades vs the new sward model.
 
-    .venv/Scripts/python.exe scene/grass_patch_test.py --out scene/renders/patch_test [--seed N] [--render]
+    .venv/Scripts/python.exe scene/grass_patch_test.py --out work/renders/patch_test [--seed N] [--render]
 
 RGB film (a look check of geometry, not the camera's NIR mono view).
 """

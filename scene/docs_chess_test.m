@@ -1,8 +1,9 @@
 ﻿% docs_chess_test.m - ISET3d docs/setting-up-iset3d.md, Steps 2 and 4, verbatim (local CPU).
 ieInit;                                  % clears variables, so it goes first
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'matlab'));
-outDir = fullfile(here, 'renders', 'chessset');
+outDir = fullfile(work, 'renders', 'chessset');
 if ~isfolder(outDir), mkdir(outDir); end
 
 setpref('ISETDocker','device','cpu');
@@ -34,6 +35,6 @@ piWrite(thisR);
 exr = piRenderLocalWin(thisR);
 scene = piEXR2ISET(exr, 'recipe', thisR, 'label', {'radiance','depth'});
 if iscell(scene), scene = scene{1}; end
-imwrite(sceneGet(scene,'rgb'), fullfile(here, 'renders', 'chessset', 'chessset_160.png'));
+imwrite(sceneGet(scene,'rgb'), fullfile(work, 'renders', 'chessset', 'chessset_160.png'));
 fprintf('chess-set OK: %d x %d, mean luminance %.1f\n', sceneGet(scene,'cols'), sceneGet(scene,'rows'), sceneGet(scene,'mean luminance'));
 

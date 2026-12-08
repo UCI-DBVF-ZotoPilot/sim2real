@@ -197,7 +197,7 @@ detector artefacts of fixed DN thresholds, not lost signal.
 - **`gamma`:** UVC GAMMA as z' = 255(z/255)^(100/GAMMA). AE meters the GAMMA-100 output, because
   at GAMMA 500 the black alone is ~156 DN, above the AE target.
 - **Results:** the payload ring sweep using these options is in `RESUME.md` and
-  `scene/renders/payload_sweep/summary.md`.
+  `work/renders/payload_sweep/summary.md`.
 
 **Literature (searched 2026-12-07):** no published photon-transfer, EMVA 1288 or QE data for the
 OV9281 turned up. OmniVision's product brief gives only qualitative "best-in-class NIR QE", and

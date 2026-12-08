@@ -1,6 +1,6 @@
 """Score the mock B0332 frames from render_field.m against the known course geometry.
 
-For each view folder (scene/renders/<field>/<view>/): projects the true waypoint rings and zone
+For each view folder (work/renders/<field>/<view>/): projects the true waypoint rings and zone
 lines into the image through the calibrated camera (pose from view.json, K + distortion from the
 intrinsics), then measures on the decoded MJPEG frame (what the Jetson sees):
   - ring/line contrast: median DN on the painted stripe vs the grass beside it, CNR against the
@@ -15,7 +15,7 @@ Writes eval.json and overlay.png per view, and <field>/summary.md + contact_shee
 The overlay doubles as a check of the whole chain (pose, distortion warp): the drawn rings must
 sit on the painted ones.
 
-usage: evaluate_field.py scene/renders/field_scene [more fields]
+usage: evaluate_field.py work/renders/field_scene [more fields]
 """
 import re
 import json
@@ -28,6 +28,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
+SCENES = ROOT / "work" / "scenes"                          # generated scene folders
 FT = 0.3048
 
 
@@ -108,7 +109,7 @@ def main():
     font = ImageFont.load_default()
     for field in map(Path, sys.argv[1:]):
         scene_name = re.sub(r"_(vis|lin|smoke|tone_oldAE)$", "", field.name)   # OUTTAG / comparison suffixes
-        meta = json.loads((ROOT / "scene" / scene_name / "scene_meta.json").read_text())
+        meta = json.loads((SCENES / scene_name / "scene_meta.json").read_text())
         line_w = meta["course"]["ring_line_width_in"] * 0.0254
         zone_w = meta["course"]["line_width_in"] * 0.0254
         rows, thumbs = [], []

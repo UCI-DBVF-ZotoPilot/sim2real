@@ -12,12 +12,13 @@
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
+work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD'); if isempty(FIELD), FIELD = 'field_nir_base'; end
 VIEWS = getenv('VIEWS');
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
-src = fullfile(here, 'renders', FIELD);
-thisR = piRead(fullfile(here, FIELD, [FIELD '.pbrt']), 'exporter', 'Copy');
+src = fullfile(work, 'renders', FIELD);
+thisR = piRead(fullfile(work, 'scenes', FIELD, [FIELD '.pbrt']), 'exporter', 'Copy');
 
 d = dir(fullfile(src, '*', 'radiance.exr'));
 for i = 1:numel(d)
@@ -28,12 +29,12 @@ for i = 1:numel(d)
         fprintf('[ablation] %s: not a 61-band render with a stored radiance scale, skipping\n', name); continue
     end
     thisR.set('from', view.from(:)'); thisR.set('to', view.to(:)'); thisR.set('up', view.up(:)');
-    outDir = fullfile(here, 'renders', [FIELD '_vis'], name);
+    outDir = fullfile(work, 'renders', [FIELD '_vis'], name);
     T = twinRender(thisR, outDir, 'spp', view.spp, 'distance_m', norm(view.from - view.to), ...
         'meanLuminance', -1, 'radianceScale', view.radiance_scale, ...
         'exr', fullfile(vdir, 'radiance.exr'), 'maxWave', 700);
     % NIR share of the full-band frame's signal (electrons summed over the frame, split at 700 nm)
-    F = twinRender(thisR, fullfile(here, 'renders', 'nir_ablation', FIELD, name), 'spp', view.spp, ...
+    F = twinRender(thisR, fullfile(work, 'renders', 'nir_ablation', FIELD, name), 'spp', view.spp, ...
         'distance_m', norm(view.from - view.to), 'meanLuminance', -1, 'radianceScale', view.radiance_scale, ...
         'exr', fullfile(vdir, 'radiance.exr'), 'exposure_s', view.exposure_s);
     w = oiGet(F.oi, 'wave'); qe = sensorGet(F.sensor, 'spectral qe');

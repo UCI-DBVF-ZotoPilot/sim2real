@@ -8,7 +8,7 @@ root = fullfile(here, '..', '..');
 addpath(fullfile(root, 'scene'), fullfile(root, 'sensor'), fullfile(root, 'matlab'));
 outDir = getenv('S2R_REG_OUT');
 P = jsondecode(fileread(fullfile(here, 'data', 'twin', 'pose.json')));
-thisR = piRead(fullfile(root, 'scene', 'payload_grass', 'payload_grass.pbrt'), 'exporter', 'Copy');
+thisR = piRead(fullfile(root, 'work', 'scenes', 'payload_grass', 'payload_grass.pbrt'), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', 'payload_grass', 'payload_grass.pbrt'));
 cam = P.camera_m(:)';
 thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', [0 1 0]);

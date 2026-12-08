@@ -10,7 +10,7 @@ $Fields = @($Fields | ForEach-Object { $_ -split ',' } | Where-Object { $_ })   
 $ErrorActionPreference = 'Continue'   # PS 5.1: 2>&1 on a native exe turns stderr into errors; check $LASTEXITCODE instead
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $py = Join-Path (Split-Path -Parent $here) '.venv\Scripts\python.exe'
-$log = Join-Path $here ("renders\camstage_{0:yyyyMMdd_HHmmss}.log" -f (Get-Date))
+$log = Join-Path $here ("..\work\renders\camstage_{0:yyyyMMdd_HHmmss}.log" -f (Get-Date))
 function Write-Log($s) { $s | Out-File -FilePath $log -Append -Encoding utf8; $s }   # UTF-8, not UTF-16
 
 $hp = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'host_preflight.ps1') -NeedGiB 2
@@ -24,8 +24,8 @@ foreach ($f in $Fields) {
     if ($LASTEXITCODE -ne 0) { throw "camera stage failed for $f (see $log)" }
     matlab -batch "run('$here\nir_ablation.m')" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "nir_ablation failed for $f (see $log)" }
-    & $py "$here\evaluate_field.py" "$here\renders\$f" "$here\renders\${f}_vis" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
-    & $py "$here\compare_nir.py" "$here\renders\$f" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    & $py "$here\evaluate_field.py" "$here\..\work\renders\$f" "$here\..\work\renders\${f}_vis" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    & $py "$here\compare_nir.py" "$here\..\work\renders\$f" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "compare_nir failed for $f (see $log)" }
     Write-Log "done $f"
 }
