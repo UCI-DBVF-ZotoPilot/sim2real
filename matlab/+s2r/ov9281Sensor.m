@@ -14,7 +14,7 @@ function sensor = ov9281Sensor(varargin)
 %   Neither document publishes a QE curve (OmniVision says only "best-in-class NIR QE").
 % MOCK (replace after the flat-frame photon-transfer capture):
 %   full well, conversion gain, the camera's analog gain law, and the QE curve below
-%   (APPROXIMATE, datasheet-shaped; see sensor/SPEC_AUDIT.md)
+%   (APPROXIMATE, datasheet-shaped; see docs/sensor/SPEC_AUDIT.md)
 %
 % Gain law (mock): image mean rose ~2.8x from gain 0 to 100 in the probe, so the analog gain is
 % taken as 1 + 1.8 * gain/100. The black-level rise with gain is modelled as an offset.
@@ -34,7 +34,7 @@ sensor = sensorSet(sensor, 'pixel size constant fill factor', [3e-6 3e-6]);
 % Fill factor 1: the QE curve below is the pixel's EFFECTIVE QE (microlens included, as sensor
 % makers quote it). ISETCam's default pixel has a 2.6 um photodiode (fill factor 0.75), which
 % multiplied the signal by 0.75 a second time: frames sat at DN ~137 instead of the AE target 175
-% (audit 2026-12-07, sensor/VALIDATION.md).
+% (audit 2026-12-07, docs/sensor/VALIDATION.md).
 pix = sensorGet(sensor, 'pixel');
 pix = pixelSet(pix, 'pd width', 3e-6);
 pix = pixelSet(pix, 'pd height', 3e-6);

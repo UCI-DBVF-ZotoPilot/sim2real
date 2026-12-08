@@ -1,5 +1,8 @@
 # How the twin got here (2026-12-06)
 
+Written before the 2026-12-08 refactor, so it uses the old file names (`scene/*.m`, `scene/*.py`,
+`piRenderLocalWin.m`); `RESUME.md` maps them to the current ones.
+
 A short record of the path, so the dead ends aren't repeated.
 
 ## 1. Measure the camera

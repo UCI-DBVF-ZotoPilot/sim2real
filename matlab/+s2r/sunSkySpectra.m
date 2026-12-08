@@ -9,7 +9,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 %     1.42 cm precipitable water), box-averaged to 5 nm. The venue's sun at ~47 deg elevation is
 %     AM ~1.45, close to G173's 1.5. Data: assets/spectra/astm_g173/ASTMG173.csv (pvlib-python's copy of
 %     the ASTM table; nrel.gov was unreachable 2026-12-07). Replaced a hand-tabulated shape that
-%     was 44% high at 400 nm (QE-weighted NIR/visible only 3% off): sensor/VALIDATION.md.
+%     was 44% high at 400 nm (QE-weighted NIR/visible only 3% off): docs/sensor/VALIDATION.md.
 %   Sky: the diffuse sky is scattered sunlight, so sky = sun x a scattering falloff:
 %     Rayleigh (lambda^-4) mixed with aerosol scattering (Angstrom exponent ~1.3), 60/40 at 550 nm.
 %     BOUNDED: G173 has no clean diffuse-horizontal spectrum; its global-minus-direct (which also

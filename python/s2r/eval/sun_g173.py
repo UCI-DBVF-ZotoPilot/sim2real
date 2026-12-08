@@ -1,6 +1,6 @@
-"""Compare scene/sunSkySpectra.m's sun and sky shapes with ASTM G173-03 (SMARTS 2.9.2, AM1.5).
+"""Compare s2r.sunSkySpectra's sun and sky shapes with ASTM G173-03 (SMARTS 2.9.2, AM1.5).
 
-    .venv/Scripts/python.exe scene/field/s2r.eval.sun_g173
+    .venv/Scripts/python.exe -m s2r.eval.sun_g173
 
 G173 direct-normal = the sun; (global tilt - direct * cos 37 deg) approximates the diffuse sky on
 the 37 deg tilted receiver (a shape check only). Both are box-averaged into the twin's 10 nm bands

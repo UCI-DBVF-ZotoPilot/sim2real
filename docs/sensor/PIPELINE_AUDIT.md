@@ -2,7 +2,7 @@
 
 This audit covers every stage from the sun to the detector output, as used by the payload ring and ID
 tests (`scene/payload_grass_sweep.m` → `twinRender.m` → `s2r.camera.mjpeg` → `s2r.eval.payload` /
-`s2r.eval.decode_id`). The camera-model rows extend `sensor/VALIDATION.md` §2; that file keeps the
+`s2r.eval.decode_id`). The camera-model rows extend `docs/sensor/VALIDATION.md` §2; that file keeps the
 measurements. Status is MEASURED, CITED, APPROXIMATE, PLACEHOLDER or MISSING.
 
 **Impact** is my estimate of how much the item could change the payload detection or ID results,

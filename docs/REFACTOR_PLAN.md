@@ -4,6 +4,29 @@ The user consented to this pass on 2026-12-08: optimise everything custom, archi
 accuracy and performance hot spots, one change at a time, each tested. Major architectural changes
 are weighed with the user before they're made.
 
+## Status (2026-12-08): done
+
+The layout in section 3 is in place (local git repo, no remote; one commit per step, regression goldens
+G1-G6 checked after each):
+
+| commit | step |
+|---|---|
+| `f1e5044` S1 | machine settings in `config/` (`s2r.config`) |
+| `d1821b4` S2 | inputs in `assets/` (STEP copied in, meshes, camera measurements, spectra) |
+| `005b366` S3 | generated scenes in `work/scenes`, renders in `work/renders` |
+| `50c9945` S4 | Python code is the `s2r` package (`pip install -e .`) |
+| `3d26993` S5a | MATLAB library in the `+s2r` package |
+| `8810fc3` S5b | studies as name-value functions in `experiments/`; `startup_sim2real` |
+| `5cf8c7e` S6a | one payload model for both scene writers; payload dimensions in `assets/payload/geometry.json` |
+| `aae7580` C4 | ring centre from the group's consistent core (centre error at 2 m 2.63 -> 0.08 px) |
+| `a964d74` | `vision/` (payload_vision, from the OpenCV session) |
+| `74ad697`, `3bdf59e` | render profiling, faster safety gates, GPU budget = VRAM - 3 GiB |
+| (this commit) | team docs: README, `docs/`, camera-calibration and performance pages |
+
+Still open: C1-C3 and C5 (measurement and scoring gaps) and the pbrt overhead options in
+`docs/performance.md`. M5 (version control) is resolved: a local git repo. The sections below are the analysis as written before the
+work; their file names are the old ones.
+
 **Safety net:** a full snapshot of the code and generated scenes (no renders, no venv) is at
 `%USERPROFILE%\projects\sim2real_backups\sim2real_pre_refactor_20261208.tar`. sim2real is
 untracked inside the dbvf-studies repo, so that tar is the only rollback until git is decided (M5).

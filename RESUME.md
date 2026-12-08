@@ -1,12 +1,18 @@
 # sim2real: current state (2026-12-06)
 
 **To resume:** say *"resume sim2real from RESUME.md"*. How we got here, including the dead ends, is
-in `DEVELOPMENT.md`.
+in `docs/DEVELOPMENT.md`.
 
-**Layout since the 2026-12-08 refactor** (local git repo, no remote; plan in `REFACTOR_PLAN.md`):
+**Layout since the 2026-12-08 refactor** (local git repo, no remote; plan in `docs/REFACTOR_PLAN.md`):
 inputs in `assets/` (see `assets/README.md`), machine paths in `config/`, generated scenes in
 `work/scenes/`, renders in `work/renders/`, graceful sweep stop file `work/STOP_SWEEP`. Older notes
 below say `renders/...` and `scene/<scene>`: read those as `work/renders/...` and `work/scenes/<scene>`.
+Old script names map to: `scene/render_field.m` → `renderField`, `render_payload.m` → `renderPayload`,
+`payload_*_sweep.m` → `payload*Sweep`, `payload_id_extremes.m` → `payloadIdExtremes`, `nir_ablation.m` →
+`nirAblation` (all in `experiments/`, name-value arguments); `twinRender.m` → `s2r.twinRender`,
+`piRenderLocalWin.m` → `s2r.renderLocal`; `scene/*.py` → `python -m s2r.<area>.<module>` (README.md).
+Start MATLAB with `startup_sim2real`. Render speed and overhead: `docs/performance.md`. GPU memory budget:
+card VRAM − 3 GiB (2026-12-08).
 
 ## What works
 - **Camera measurements:**
@@ -107,7 +113,7 @@ The B0332 has no IR-cut filter and grass is NIR-bright, so the whole chain runs 
   the signal, and the AE exposure is 3-5x shorter. Ring CNR is mostly higher with NIR. The thin
   zone lines at 50 ft are the exception: lower with NIR, because grass is NIR-bright.
 - **Camera-model changes** never need a re-render: `scene/rerun_camera_stage.ps1` (REUSE_EXR).
-- **Camera vs listing/datasheets:** `sensor/SPEC_AUDIT.md`. The listing's OV2311 line and its
+- **Camera vs listing/datasheets:** `docs/sensor/SPEC_AUDIT.md`. The listing's OV2311 line and its
   75° HFOV are wrong; our calibration says 69.96°. The QE curve is unpublished, so ours is still
   approximate. The blur is now diffraction-scaled per band.
 
@@ -173,12 +179,12 @@ Reading:
   pixel by pixel.
 
 ## Next tasks (in order, after the render queue)
-1. `prompts/01-field-realism-grass-and-spray-paint.md`: DONE. Sward (Part A) and spray paint
+1. `docs/prompts/01-field-realism-grass-and-spray-paint.md`: DONE. Sward (Part A) and spray paint
    (Part B). Painted fields: `scene/paint_base`, `paint_s12/s15/s21` and `paint_rand2o`; results
    in `renders/paint_*`.
-2. `prompts/02-isetcam-camera-model-validation.md`: audit and measure every mock in the camera
+2. `docs/prompts/02-isetcam-camera-model-validation.md`: audit and measure every mock in the camera
    model, and validate against real frames.
-   IN PROGRESS (2026-12-07); status per parameter in `sensor/VALIDATION.md`.
+   IN PROGRESS (2026-12-07); status per parameter in `docs/sensor/VALIDATION.md`.
    - Done: code audit (fill-factor and quantizer bugs fixed), dark FPN in the twin, ASTM G173 sun,
      tone curve + approximate gain law (§4).
    - Tone curve is in `twinRender.m` (`toneCurve`, default on; `LINEAR_DN=1` in render_field for
@@ -249,7 +255,7 @@ Reading:
      0.70 m diagonal, 20 cm body, frozen 10 in props), sweep env DRONE=1, SUN="el az lux",
      SHADOW_POSES=1. Midsummer noon (2027-06-21 13:00 EDT: el 73.81, az 174.4, 121850 lx), k9:
      drone overhead 5/5 found + decoded; shadow ON the payload: found 2-5 m, MISSED 7 and 10 m.
-     renders/payload_shadow_A9/sheet_all.png. Full audit: sensor/PIPELINE_AUDIT.md (ranked gaps;
+     renders/payload_shadow_A9/sheet_all.png. Full audit: docs/sensor/PIPELINE_AUDIT.md (ranked gaps;
      the GAMMA-plateau suspicion was checked and is not a bug).
    - (older note) Drone shadow geometry: At 39.6 N the sun peaks ~74 deg, so the shadow
      only covers the payload when it is seen (90 - el) off nadir (>= 16 deg): never when the drone is

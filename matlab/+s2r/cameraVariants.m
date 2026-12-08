@@ -1,5 +1,5 @@
 function V = cameraVariants()
-% s2r.cameraVariants - the camera-setting extremes used for tolerance sweeps (sensor/VALIDATION.md 4-5).
+% s2r.cameraVariants - the camera-setting extremes used for tolerance sweeps (docs/sensor/VALIDATION.md 4-5).
 %
 %   V = s2r.cameraVariants();   % N x 2 cell: name, name-value options for s2r.twinRender
 %

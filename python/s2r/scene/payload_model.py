@@ -5,7 +5,7 @@ Materials: plastic parts are black plastic (user, 2026-12-06), coated diffuse wi
 carbon plates are dark and slightly glossy (4%). Explicit flat spectra over the NIR renderer's whole
 range (395-1005 nm), not rgb: pbrt's RGB upsampling gives arbitrary values past 700 nm, and pbrt returns
 0 outside a listed spectrum's range. Flat is right for carbon-black-pigmented plastic and carbon fibre
-(black in the NIR too); dyed black plastics can be NIR-bright (APPROXIMATE until measured: see prompts/02).
+(black in the NIR too); dyed black plastics can be NIR-bright (APPROXIMATE until measured: see docs/prompts/02).
 
 Paint (user, 2026-12-07): white bands PAINTED on the funnel cone (plan-view radius 4.5-13 cm, ~24 deg
 slope; flat rim 13-15 cm) and optionally on the hole floor (casing top under the throat, r < 0.044).

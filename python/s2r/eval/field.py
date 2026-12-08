@@ -5,7 +5,7 @@ lines into the image through the calibrated camera (pose from view.json, K + dis
 intrinsics), then measures on the decoded MJPEG frame (what the Jetson sees):
   - ring/line contrast: median DN on the painted stripe vs the grass beside it, CNR against the
     grass's spread, and the fraction of stripe pixels at the camera's gain-0 plateau (>= 241 DN:
-    243 measured, MJPEG +-2; sensor/VALIDATION.md §4);
+    243 measured, MJPEG +-2; docs/sensor/VALIDATION.md §4);
   - ring detection: contrast-normalised, so it doesn't depend on absolute DN (the camera's tone
     curve and AE move every level): a square window around the expected ring (1.5 radii) is
     stretched so its 1st..99th percentiles span 0..255, then OpenCV HoughCircles searches within

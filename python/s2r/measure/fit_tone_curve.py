@@ -5,7 +5,7 @@
 Model: output z = f(a_b * t). t = exposure (2^e s, assumed exact), a_b = fixed relative illumination
 of image block b (the flat varies ~+-35% over the frame), f monotone with f(0) = measured black
 level. s = a_b * t is the signal above the sensor pedestal, so no pedestal value is needed
-(Debevec-Malik in log space failed on it, sensor/VALIDATION.md). Alternating fit: f by isotonic
+(Debevec-Malik in log space failed on it, docs/sensor/VALIDATION.md). Alternating fit: f by isotonic
 regression on (s, z); a_b by 1-D least squares per block; centre block a = 1 fixes the scale.
 Units of s: centre-block signal at the shortest exposure = 1.
 

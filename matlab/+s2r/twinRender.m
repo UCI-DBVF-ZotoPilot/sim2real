@@ -103,7 +103,7 @@ sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 % That blur was measured on an iPad (an LCD emits no NIR), i.e. at ~550 nm. Diffraction grows with
 % wavelength (Gaussian fit to the Airy core: sigma = 0.42 lambda N), so swap the 550 nm diffraction
 % term for each band's in quadrature. NIR focus shift of the lens is NOT modelled (prompt 02
-% measures it). sensor/SPEC_AUDIT.md.
+% measures it). docs/sensor/SPEC_AUDIT.md.
 wv = oiGet(oi, 'wave'); nW = numel(wv);
 kDiff = 0.42 * 2.8 / 3.0;                                 % px per um of wavelength (f/2.8, 3 um pixels)
 sigmaW = sqrt(max(sigma_px^2 + kDiff^2 * ((wv(:)' / 1000).^2 - 0.55^2), 0.01));
