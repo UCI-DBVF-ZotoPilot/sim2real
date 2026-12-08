@@ -15,7 +15,7 @@
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload_scene'; end   % e.g. payload_scene_norings
 thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
 thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
@@ -41,7 +41,7 @@ rng(1);                                                     % same noise draw pe
 for i = 1:size(V, 1)
     outDir = fullfile(work, 'renders', ['payload_sweep' strrep(sceneName, 'payload_scene', '')], V{i, 1});
     rng(i);
-    T = twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', meta.height_m - 0.431, ...
+    T = s2r.twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', meta.height_m - 0.431, ...
         'meanLuminance', 6000, 'exr', exr, V{i, 2}{:});
     fid = fopen(fullfile(outDir, 'variant.json'), 'w');
     fprintf(fid, '%s', jsonencode(struct('name', V{i, 1}, 'exposure_s', T.exposure_s, ...

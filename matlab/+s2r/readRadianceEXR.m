@@ -1,5 +1,5 @@
 function scene = readRadianceEXR(exrFile, thisR)
-% readRadianceEXR - ISETCam scene from a pbrt gbuffer EXR with any number of 10 nm bands.
+% s2r.readRadianceEXR - ISETCam scene from a pbrt gbuffer EXR with any number of 10 nm bands.
 %
 % Same steps as ISET3d's piEXR2ISET for a pinhole camera with 'meanluminance' -1 (energy =
 % Radiance.Cxx channels -> Energy2Quanta -> piSceneCreate, fov from the recipe), but the band
@@ -12,7 +12,7 @@ names = info.ChannelInfo.Properties.RowNames;
 rad = sort(names(startsWith(names, 'Radiance.C')));
 n = numel(rad);
 if ~ismember(n, [31 61])
-    error('readRadianceEXR: %d radiance channels in %s (expected 31 or 61)', n, exrFile);
+    error('s2r.readRadianceEXR: %d radiance channels in %s (expected 31 or 61)', n, exrFile);
 end
 energy = exrread(exrFile, Channels = string(rad'));
 wave = 400:10:(400 + 10 * (n - 1));

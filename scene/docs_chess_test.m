@@ -30,9 +30,9 @@ thisR.set('n bounces',2);
 thisR.set('render type',{'radiance','depth'});
 
 % piWRS = piWrite + piRender + piEXR2ISET. piRender's local docker step fails on native Windows
-% (Windows paths inside the Linux container), so that one step goes through piRenderLocalWin.
+% (Windows paths inside the Linux container), so that one step goes through s2r.renderLocal.
 piWrite(thisR);
-exr = piRenderLocalWin(thisR);
+exr = s2r.renderLocal(thisR);
 scene = piEXR2ISET(exr, 'recipe', thisR, 'label', {'radiance','depth'});
 if iscell(scene), scene = scene{1}; end
 imwrite(sceneGet(scene,'rgb'), fullfile(work, 'renders', 'chessset', 'chessset_160.png'));

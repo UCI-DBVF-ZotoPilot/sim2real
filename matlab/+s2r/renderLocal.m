@@ -1,5 +1,5 @@
-function exrFile = piRenderLocalWin(thisR)
-% piRenderLocalWin - the render step of ISET3d's local render, for native Windows.
+function exrFile = renderLocal(thisR)
+% s2r.renderLocal - the render step of ISET3d's local render, for native Windows.
 %
 % ISET3d's local render (docker/@isetdocker/render.m, "Running locally") mounts the Windows
 % workDir as C:\...:C:\... and passes Windows paths to pbrt inside the Linux container, so it
@@ -15,7 +15,7 @@ function exrFile = piRenderLocalWin(thisR)
 %     init, managed-memory traffic on Windows) but renders ~4.5x faster, so it wins above ~80 spp
 %     (1280x800 payload scene: 32 spp CPU 8 s / GPU 15.5 s; 256 spp CPU 69 s / GPU 27 s).
 %   * Docker (PBRT_EXE=docker, or no exe): image/device from the ISETDocker prefs, /scene mount.
-% Call piWrite(thisR) first; read the result with readRadianceEXR.
+% Call piWrite(thisR) first; read the result with s2r.readRadianceEXR.
 %
 % GPU safety (every launch): s2r.render.lint on the written scene (allowlisted features only,
 % memory/time budgets) -> gpu_preflight.ps1 for GPU runs (no other pbrt, nvidia-smi responsive,
@@ -58,25 +58,25 @@ if ~isempty(exe)
             fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
     end
     fprintf('[lint] %s', out);
-    if st ~= 0, error('piRenderLocalWin: GPU-safety lint failed, not rendering (see [lint] above)'); end
+    if st ~= 0, error('s2r.renderLocal: GPU-safety lint failed, not rendering (see [lint] above)'); end
     estGiB = sscanf(regexp(out, 'est\. GPU memory [\d.]+', 'match', 'once'), 'est. GPU memory %f');
     % host RAM gate, CPU and GPU: physical RAM and commit charge must fit the job + 4 GiB
     % (2026-12-06: host RAM hit 99% with the disk paging; WDDM managed memory also needs host backing)
     need = 0; if ~isempty(estGiB), need = estGiB; end
     [~, hp] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" -NeedGiB %.2f', ...
-        fullfile(here, 'host_preflight.ps1'), need));
+        fullfile(here, 'private', 'host_preflight.ps1'), need));
     hp = strtrim(hp); fprintf('[host] %s\n', hp);
-    if ~startsWith(hp, 'OK'), error('piRenderLocalWin: host preflight failed: %s', hp); end
+    if ~startsWith(hp, 'OK'), error('s2r.renderLocal: host preflight failed: %s', hp); end
     if strcmp(dev, 'gpu')
         % 3. preflight: no other pbrt, nvidia-smi responsive, no driver errors since boot, free memory
         [~, pf] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s"', ...
-            fullfile(here, 'gpu_preflight.ps1')));
+            fullfile(here, 'private', 'gpu_preflight.ps1')));
         pf = strtrim(pf); fprintf('[preflight] %s\n', pf);
-        if ~startsWith(pf, 'OK'), error('piRenderLocalWin: GPU preflight failed: %s', pf); end
+        if ~startsWith(pf, 'OK'), error('s2r.renderLocal: GPU preflight failed: %s', pf); end
         mem = sscanf(pf(4:end), '%f %f');                         % used, total MiB
         % overflow model (user 2026-12-07): the estimate x 1.25 plus what is already in use must fit
         if ~isempty(estGiB) && (mem(1) + 1.25 * estGiB * 1024) > mem(2)
-            error('piRenderLocalWin: 1.25 x %.1f GiB estimated + %.1f GiB in use > %.1f GiB VRAM', ...
+            error('s2r.renderLocal: 1.25 x %.1f GiB estimated + %.1f GiB in use > %.1f GiB VRAM', ...
                 estGiB, mem(1) / 1024, mem(2) / 1024);
         end
         devFlag = '--gpu ';
@@ -121,7 +121,7 @@ if sampling
     v = []; if isfile(vfile), v = readmatrix(vfile); delete(vfile); end
     if ~isempty(v)
         fprintf('[render] GPU memory: peak %.0f MiB in use (lint estimate %.2f GiB for pbrt)\n', max(v), estGiB);
-        logf = fullfile(here, '..', 'work', 'renders', 'vram_log.csv');
+        logf = fullfile(s2r.paths().renders, 'vram_log.csv');
         newf = ~isfile(logf); fid = fopen(logf, 'a');
         if newf, fprintf(fid, 'time,scene,bands,max_samples,est_gib,peak_mib,baseline_mib,seconds\n'); end
         fprintf(fid, '%s,%s,%d,%d,%.3f,%.0f,%.0f,%.1f\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'), base, bands, ...

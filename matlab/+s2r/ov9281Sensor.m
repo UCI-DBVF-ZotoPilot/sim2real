@@ -1,7 +1,7 @@
 function sensor = ov9281Sensor(varargin)
 % OV9281 (Arducam B0332) sensor model for ISETCam: measured values where we have them, mock otherwise.
 %
-%   sensor = ov9281Sensor('gain', 0, 'exposure', 1/500)
+%   sensor = s2r.ov9281Sensor('gain', 0, 'exposure', 1/500)
 %
 % MEASURED (sim2real, 2026-12-06):
 %   resolution 1280 x 800, 8-bit output (YUY2 / MJPEG luma)
@@ -43,7 +43,7 @@ sensor = sensorSet(sensor, 'size', [800 1280]);
 
 % Electrical chain: 8-bit ADC spanning the voltage swing; full well fills the swing at gain 0.
 % ISETCam's linear quantizer uses a step of vSwing / 2^nBits (analog2digital.m), so DN per volt is
-% 256, not 255; the top code (256 at the swing) is clipped to 255 in twinRender.
+% 256, not 255; the top code (256 at the swing) is clipped to 255 in s2r.twinRender.
 vSwing = 1.0;                                        % volts (scale is arbitrary; ratios matter)
 dnPerVolt = 2^8 / vSwing;
 sensor = sensorSet(sensor, 'pixel voltage swing', vSwing);

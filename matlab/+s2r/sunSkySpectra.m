@@ -1,7 +1,7 @@
 function [sunSpd, skySpd, w] = sunSkySpectra()
-% sunSkySpectra - relative spectra of direct sun and clear-sky diffuse light, 395-1005 nm.
+% s2r.sunSkySpectra - relative spectra of direct sun and clear-sky diffuse light, 395-1005 nm.
 %
-%   [sunSpd, skySpd, w] = sunSkySpectra()   % (wave, value) pairs for piLightCreate 'spd'
+%   [sunSpd, skySpd, w] = s2r.sunSkySpectra()   % (wave, value) pairs for piLightCreate 'spd'
 %
 % Both scenes (render_field.m, render_payload.m) use these. The OV9281 in the B0332 has no IR-cut
 % filter, so the 700-1000 nm shape matters as much as the visible one.
@@ -18,8 +18,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 % Absolute levels come from the white-reference calibration (render_field.m) or meanLuminance;
 % pbrt normalises each light photometrically. piLightSet needs evenly spaced wavelengths.
 
-here = fileparts(mfilename('fullpath'));
-d = readmatrix(fullfile(here, '..', 'assets', 'spectra', 'astm_g173', 'ASTMG173.csv'), 'NumHeaderLines', 2);
+d = readmatrix(fullfile(s2r.paths().spectra, 'astm_g173', 'ASTMG173.csv'), 'NumHeaderLines', 2);
 wl = d(:, 1); direct = d(:, 4);
 w = 395:5:1005;
 sun = zeros(size(w));

@@ -14,10 +14,10 @@ The known-answer tests are in `sensor/test_nir_chain.m`, run with
 | # | check | finding | action |
 |---|---|---|---|
 | A1 | EXR channel order (`sort` of `Radiance.Cnn`) | names are zero-padded (C01..C61), so the lexical sort is numeric | none |
-| A2 | band centres | pbrt fork: 61 bins over 395-1005 nm (`util/spectrum.h`), so the centres are 400:10:1000, matching `readRadianceEXR` | none |
+| A2 | band centres | pbrt fork: 61 bins over 395-1005 nm (`util/spectrum.h`), so the centres are 400:10:1000, matching `s2r.readRadianceEXR` | none |
 | A3 | `Energy2Quanta` on a 3-D cube | handles (r, c, w) correctly (`isetcam/color/Energy2Quanta.m`) | none |
 | A4 | absolute scale | a white plane (reflectance 1) under the same lights is set to luminance E/π. Luminance uses 400-700 nm only, but NIR keeps its spectral ratio to the visible because pbrt normalises each light photometrically. | none; E itself is a clear-sky model: see §2 |
-| A5 | field of view | pbrt `fov` is the short axis; ISETCam's is horizontal. `readRadianceEXR` briefly sets the short-axis value, and `twinRender` overwrites it with the horizontal fov after the warp. Sensor fov (1280 × 3 µm at f = 2.744 mm) = 69.9° = scene fov. | none |
+| A5 | field of view | pbrt `fov` is the short axis; ISETCam's is horizontal. `s2r.readRadianceEXR` briefly sets the short-axis value, and `s2r.twinRender` overwrites it with the horizontal fov after the warp. Sensor fov (1280 × 3 µm at f = 2.744 mm) = 69.9° = scene fov. | none |
 | A6 | `siSynthetic` spread units | microns (its header), so `sigma_px * 3` µm is right for 3 µm pixels | none |
 | A7 | OI irradiance | ISETCam uses the paraxial E = πL/(m² + 4N²(1+\|m\|)²) (`oiCalculateIrradiance.m`). The exact aplanatic form, πL/(1+4N²), is 3.2% lower at f/2.8. Test 6 matches ISETCam's formula to 0.1%. | documented: inside the f-number uncertainty |
 | **A8** | **pixel fill factor** | **BUG.** ISETCam's default pixel has a 2.6 µm photodiode in a 3 µm pixel (fill factor 0.75). Our QE curve is an effective pixel QE, so the 0.75 counted twice. Frames sat at a median of 137 DN instead of the AE target 175. | **fixed:** photodiode = pixel (fill factor 1); the AE helper includes the fill factor |

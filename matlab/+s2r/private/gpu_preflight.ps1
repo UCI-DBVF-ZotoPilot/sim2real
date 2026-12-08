@@ -1,4 +1,4 @@
-# gpu_preflight.ps1 - safe-to-launch check before a GPU pbrt render (called by piRenderLocalWin.m).
+# gpu_preflight.ps1 - safe-to-launch check before a GPU pbrt render (called by s2r.renderLocal).
 # Prints one line: "OK <used_MiB> <total_MiB>" or "FAIL <reason>". Never touches CUDA itself.
 #   1. no pbrt.exe already running (one GPU job at a time; a second one only queues behind it)
 #   2. nvidia-smi answers within 15 s (a hang = wedged driver: do NOT launch, reboot)

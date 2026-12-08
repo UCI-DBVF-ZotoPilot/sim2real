@@ -2,11 +2,11 @@
 % Run: matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\sensor\test_nir_chain.m')"
 ieInit;
 here = fileparts(mfilename('fullpath'));
-addpath(here, fullfile(here, '..', 'scene'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', '..', 'matlab'));
 ok = true;
 
 % 1. The sensor sees NIR: QE x filters at 850/940 nm equals the OV9281 curve (no hidden IR cut).
-s = ov9281Sensor('wave', 400:10:1000);
+s = s2r.ov9281Sensor('wave', 400:10:1000);
 w = sensorGet(s, 'wave'); q = sensorGet(s, 'spectral qe');
 fprintf('spectral QE at 550/850/940/1000 nm: %.2f %.2f %.2f %.2f\n', interp1(w, q, [550 850 940 1000]));
 ok = ok & q(w == 850) > 0.3 & q(w == 940) > 0.15;
@@ -18,7 +18,7 @@ w61 = 400:10:1000; w31 = 400:10:700;
 spec = 1e17 * ones(1, 1, 61);                 % photons/s/sr/m^2/nm, flat
 ph61 = repmat(spec, 32, 32); ph31 = ph61(:, :, 1:31);
 nir = zeros(32, 32, 61); nir(:, :, w61 == 850) = 1e18;
-e = @(sc) mean(sensorGet(sensorCompute(sensorSet(sensorSet(sensorSet(ov9281Sensor('wave', sceneGet(sc, 'wave')), ...
+e = @(sc) mean(sensorGet(sensorCompute(sensorSet(sensorSet(sensorSet(s2r.ov9281Sensor('wave', sceneGet(sc, 'wave')), ...
     'size', [32 32]), 'exp time', 1e-4), 'noise flag', 0), oiCompute(oiCreate('diffraction limited'), sc)), 'electrons'), 'all');
 e61 = e(mk(w61, ph61)); e31 = e(mk(w31, ph31)); e850 = e(mk(w61, nir));
 ph61vis = ph61; ph61vis(:, :, w61 > 700) = 0; e61vis = e(mk(w61, ph61vis));
@@ -27,14 +27,14 @@ fprintf('electrons: flat 61-band %.0f, flat 31-band %.0f, 61-band with >700 nm z
 ok = ok & e850 > 10 & abs(e61vis - e31) / e31 < 0.03 & e61 > 1.5 * e31;
 
 % 3. Sun and sky spectra: sky much bluer than the sun; both reach 1005 nm.
-[sun, sky] = sunSkySpectra();
+[sun, sky] = s2r.sunSkySpectra();
 sw = sun(1:2:end); sv = sun(2:2:end); kv = sky(2:2:end);
 r = @(v) interp1(sw, v, 950) / interp1(sw, v, 550);
 fprintf('950/550 nm ratio: sun %.2f, sky %.3f; range %d-%d nm\n', r(sv), r(kv), sw(1), sw(end));
 ok = ok & sw(end) >= 1005 & r(kv) < 0.4 * r(sv);   % 9000 K blackbody (old sky): 0.26
 
 % 4. ISET3d keeps the payload's spectral materials and the tabulated lights through piRead/piWrite.
-R = piRead(fullfile(here, '..', 'work', 'scenes', 'payload_scene', 'payload_scene.pbrt'));
+R = piRead(fullfile(s2r.paths().scenes, 'payload_scene', 'payload_scene.pbrt'));
 R.set('outputfile', fullfile(piRootPath, 'local', 'payload_scene_test', 'payload_scene_test.pbrt'));
 R.set('light', piLightCreate('sun', 'type', 'distant', 'spd', sun, 'specscale', 1), 'add');
 piWrite(R);
@@ -50,7 +50,7 @@ ok = ok & hasSpec & hasSun;
 % ---- known-answer tests (prompt 02 audit, 2026-12-07) -------------------------------------------
 tol = @(a, b, r) abs(a - b) <= r * abs(b);
 % 5. Pixel geometry: fill factor 1 (QE is effective pixel QE), 3 um pixel, 10 000 e well (MOCK).
-s = ov9281Sensor('wave', w61);
+s = s2r.ov9281Sensor('wave', w61);
 ff = sensorGet(s, 'pixel fill factor');
 fprintf('5. fill factor %.3f, pixel %.2f um\n', ff, 1e6 * sensorGet(s, 'pixel width'));
 ok = ok & ff == 1;
@@ -70,7 +70,7 @@ m = f / (10 - f);
 Ehand = pi * L / (m^2 + 4 * N^2 * (1 + m)^2);
 E = oiGet(oi, 'photons'); c = round(size(E, 1) / 2);
 rE = mean(E(c, c, :)) / Ehand;
-s = sensorSet(sensorSet(sensorSet(sensorSet(ov9281Sensor('wave', w61), 'size', [32 32]), ...
+s = sensorSet(sensorSet(sensorSet(sensorSet(s2r.ov9281Sensor('wave', w61), 'size', [32 32]), ...
     'auto exposure', false), 'exp time', t), 'noise flag', 0);
 s = sensorCompute(s, oi);
 q = sensorGet(s, 'spectral qe');
@@ -87,7 +87,7 @@ ok = ok & abs(dv - dvHand) <= 1;
 
 % 8. Gain 100: black 22 + 84.5 = 106.5 DN (measured), signal x2.8 (MOCK gain law).
 %    (a quarter of test 6's exposure, so black + signal stays below the 255 clip)
-sg = sensorSet(sensorSet(sensorSet(sensorSet(ov9281Sensor('wave', w61, 'gain', 100), 'size', [32 32]), ...
+sg = sensorSet(sensorSet(sensorSet(sensorSet(s2r.ov9281Sensor('wave', w61, 'gain', 100), 'size', [32 32]), ...
     'auto exposure', false), 'exp time', t / 4), 'noise flag', 0);
 dark = sensorCompute(sg, oiCompute(oi, sceneSet(sc, 'photons', zeros(64, 64, 61)), 'crop', true));
 sg = sensorCompute(sg, oi);

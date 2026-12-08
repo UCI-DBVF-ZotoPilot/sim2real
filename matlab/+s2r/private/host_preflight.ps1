@@ -1,4 +1,4 @@
-# host_preflight.ps1 - host-RAM gate before ANY pbrt launch, CPU or GPU (called by piRenderLocalWin.m
+# host_preflight.ps1 - host-RAM gate before ANY pbrt launch, CPU or GPU (called by s2r.renderLocal
 # and run_pending_renders.ps1). Prints "OK <avail_GiB> <commit_free_GiB>" or "FAIL <reason>".
 # Why: on 2026-12-06 host RAM sat at 99% (31.1/31.4 GB) with the disk paging at 100%. Starting a
 # render into that state thrashes the machine, and on WDDM a CUDA managed allocation also needs host

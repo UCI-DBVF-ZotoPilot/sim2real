@@ -1,4 +1,4 @@
-# rerun_camera_stage.ps1 - re-run only the camera model (twinRender after pbrt) on saved radiance.exr
+# rerun_camera_stage.ps1 - re-run only the camera model (s2r.twinRender after pbrt) on saved radiance.exr
 # files, then the visible-only ablation, evaluation and comparison. No pbrt, no GPU.
 # Use after any change to the optics/sensor model.
 #   powershell -ExecutionPolicy Bypass -File %USERPROFILE%\projects\dbvf_studies\sim2real\scene\rerun_camera_stage.ps1

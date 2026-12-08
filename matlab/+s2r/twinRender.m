@@ -1,10 +1,10 @@
 function T = twinRender(thisR, outDir, opts)
-% twinRender - render a recipe with PBRT and pass it through the B0332/OV9281 twin.
+% s2r.twinRender - render a recipe with PBRT and pass it through the B0332/OV9281 twin.
 %
-%   T = twinRender(thisR, outDir, opts)
+%   T = s2r.twinRender(thisR, outDir, opts)
 %
 % The chain (shared by render_payload.m and render_field.m):
-%   1. overscan render at the calibrated focal length (piWrite -> piRenderLocalWin -> readRadianceEXR)
+%   1. overscan render at the calibrated focal length (piWrite -> s2r.renderLocal -> s2r.readRadianceEXR)
 %   2. radiance scaling: opts.meanLuminance (cd/m^2, ISET3d's default style) or opts.radianceScale
 %      (absolute, from a white-reference calibration; meanLuminance must then be -1)
 %   3. calibrated lens distortion warp onto the real pixel grid (distortion/map_WxH.mat)
@@ -34,7 +34,7 @@ arguments
     opts.sGain (1,1) double = 1          % x electrons->s: analog gain (~x10.5 at gain 100) or conversion-gain error
     opts.gamma (1,1) double = 100        % UVC GAMMA, approx. z' = 255 (z/255)^(100/GAMMA) (tone_probe.json)
 end
-here = fileparts(mfilename('fullpath'));
+P = s2r.paths();
 if ~isfolder(outDir), mkdir(outDir); end
 W = opts.W; H = opts.H;
 
@@ -53,12 +53,12 @@ if isempty(opts.exr)
     if strcmpi(thisR.get('exporter'), 'copy') && ~isempty(thisR.lights)
         piLightWrite(thisR);                              % 'Copy' recipes: lights file (render_field.m)
     end
-    exr = piRenderLocalWin(thisR);
+    exr = s2r.renderLocal(thisR);
 else
     exr = opts.exr;
 end
 % piEXR2ISET's steps, but any band count (31 visible, or 61 = 400-1000 nm from the NIR build)
-scene = readRadianceEXR(exr, thisR);
+scene = s2r.readRadianceEXR(exr, thisR);
 thisR.set('fov', fov0);                                   % leave the recipe as we found it
 thisR.set('film resolution', [W H]);
 if isfinite(opts.maxWave)
@@ -77,7 +77,7 @@ if opts.radianceScale ~= 1
     scene = sceneSet(scene, 'photons', sceneGet(scene, 'photons') * opts.radianceScale);
 end
 
-M = load(fullfile(here, '..', 'assets', 'camera', 'distortion', sprintf('map_%dx%d.mat', W, H)));
+M = load(fullfile(P.camera, 'distortion', sprintf('map_%dx%d.mat', W, H)));
 if abs(M.Krender(1, 1) - fRender) > 0.01
     error('distortion map was made for f = %.2f px, render uses %.2f: rerun python -m s2r.camera.distortion', ...
         M.Krender(1, 1), fRender);
@@ -97,7 +97,7 @@ imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
 % sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (s2r.measure.edge_sharpness; extrapolated past 0.8 m).
 oi = oiCreate('psf');
 oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
-ES = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'optics', 'edge_sharpness', 'summary.json')));
+ES = jsondecode(fileread(fullfile(P.camera, 'optics', 'edge_sharpness', 'summary.json')));
 z = max(opts.distance_m, 0.2);
 sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 % That blur was measured on an iPad (an LCD emits no NIR), i.e. at ~550 nm. Diffraction grows with
@@ -116,7 +116,7 @@ oi = oiSet(oi, 'compute method', 'opticsotf');
 oi = oiSet(oi, 'optics offaxis method', 'skip');          % until flat frames measure falloff
 oi = oiCompute(oi, scene, 'crop', true);
 
-sensor = ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
+sensor = s2r.ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
 p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
 sensor = sensorSet(sensor, 'pixel size constant fill factor', [p p]);
 sensor = sensorSet(sensor, 'size', [H W]);
@@ -128,7 +128,7 @@ if opts.toneCurve
     % flats reach by s = 62 (7.8 ms). PLACEHOLDER scale until the outdoor grey card: the model's
     % signal at the swing (full well) maps to s = 62. With the camera's AE (below) the frame's DN
     % does not depend on that scale; only exposure time and noise do.
-    TC = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'sensor', 'tone_curve.json')));
+    TC = jsondecode(fileread(fullfile(P.camera, 'sensor', 'tone_curve.json')));
     sClip = 62;
     sN = [TC.s_nodes(:); sClip]; zN = [TC.z_nodes(:); 243];
     blackDN = TC.black;
@@ -165,7 +165,7 @@ sensor = sensorCompute(sensor, oi);
 % 2.1 DN rms, mostly column stripes (1.87 DN) and rows (0.80 DN). ISETCam's DSNU is i.i.d. per
 % pixel and has no row FPN, so the measured map is added here, in volts before quantization, and
 % not to pixels already at the swing (an ADC clips after the offset).
-F = load(fullfile(here, '..', 'assets', 'camera', 'sensor', 'dark_fpn.mat'), 'fpn_g000');
+F = load(fullfile(P.camera, 'sensor', 'dark_fpn.mat'), 'fpn_g000');
 fpn = double(F.fpn_g000);
 if ~isequal(size(fpn), [H W]), fpn = imresize(fpn, [H W], 'box'); end
 vs = sensorGet(sensor, 'pixel voltage swing');

@@ -8,7 +8,7 @@
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 sceneName = 'payload_grass';
 zTop = 0.405 + 0.03;
@@ -41,7 +41,7 @@ for j = 1:numel(D)
             sprintf('%s_%s_%s', strrep(design, 'payload_idx_', ''), pose, V{i, 1}));
         if isfile(fullfile(outDir, '3_mjpeg.png')), continue; end
         rng(i);
-        T = twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', P.height_m - zTop, ...
+        T = s2r.twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', P.height_m - zTop, ...
             'meanLuminance', -1, 'radianceScale', P.radiance_scale, 'exr', fullfile(D(j).folder, 'radiance.exr'), ...
             V{i, 2}{:});
         P2 = P; P2.variant = V{i, 1}; P2.exposure_s = T.exposure_s;

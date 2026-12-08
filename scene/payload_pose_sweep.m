@@ -1,6 +1,6 @@
 % payload_pose_sweep.m - the ringed payload seen from many poses: camera always straight down,
 % heights 2-15 m, payload anywhere in the frame (up to ~40 deg off nadir at the corners), random
-% yaw. Each pose: s2r.scene.payload_ground -> pbrt (GPU at >= 80 spp) -> twinRender (measured tone curve
+% yaw. Each pose: s2r.scene.payload_ground -> pbrt (GPU at >= 80 spp) -> s2r.twinRender (measured tone curve
 % + AE) -> MJPEG. One render at a time; resumable (finished poses are skipped).
 % Score with:  .venv/Scripts/python.exe -m s2r.eval.payload scene/renders/payload_pose
 %
@@ -10,7 +10,7 @@
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_pose';
@@ -31,7 +31,7 @@ if isempty(sel) || strcmpi(sel, 'all'), idx = 1:size(P, 1); else, idx = str2num(
 
 el = deg2rad(50); az = deg2rad(30);                          % same lights as render_payload.m
 sunDir = 100 * [cos(el) * cos(az), cos(el) * sin(az), sin(el)];
-[sunSpd, skySpd] = sunSkySpectra();
+[sunSpd, skySpd] = s2r.sunSkySpectra();
 for i = idx
     if isfile(fullfile(work, 'STOP_SWEEP'))                % graceful stop between renders
         fprintf('[sweep] STOP_SWEEP found, stopping before pose %d\n', i); break
@@ -54,7 +54,7 @@ for i = idx
                     piLightCreate('sky', 'type', 'infinite', 'spd', skySpd, 'specscale', 0.18 * sin(el) / pi)};
     fprintf('\n[pose] %d/%d %s: height %.2f m, offset [%.2f %.2f] m (%.1f deg off nadir), yaw %.0f\n', ...
         i, size(P, 1), name, h, off, atand(norm(off) / (h - zTop)), yaw);
-    T = twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, 'distance_m', h - 0.431, 'meanLuminance', 6000);
+    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, 'distance_m', h - 0.431, 'meanLuminance', 6000);
     fid = fopen(fullfile(outDir, 'pose.json'), 'w');
     fprintf(fid, '%s', jsonencode(struct('height_m', h, 'offset_m', off, 'yaw_deg', yaw, 'u', u, 'v', v, ...
         'off_nadir_deg', atand(norm(off) / (h - zTop)), 'exposure_s', T.exposure_s, 'spp', spp))); fclose(fid);

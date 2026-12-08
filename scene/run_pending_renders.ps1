@@ -32,7 +32,7 @@ $hp = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'ho
 if ($LASTEXITCODE -ne 0) { throw "host RAM preflight failed: $hp" }
 
 # Small first: one GPU view at 16 spp, then check the measured peak against the lint estimate
-# before any full-size render (piRenderLocalWin logs work\renders\vram_log.csv).
+# before any full-size render (s2r.renderLocal logs work\renders\vram_log.csv).
 "=== smoke test: $SmokeField H_30ft, GPU, 16 spp ===" | Tee-Object -FilePath $log -Append
 $env:FIELD = $SmokeField; $env:VIEWS = 'H_30ft'; $env:SPP = '16'; $env:PBRT_DEVICE = 'gpu'; $env:OUTTAG = '_smoke'
 Remove-Item Env:SKIPDONE, Env:PBRT_EXE -ErrorAction SilentlyContinue

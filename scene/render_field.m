@@ -9,16 +9,16 @@
 %
 % ISET3d: piRead with the 'Copy' exporter (the world block - spectral grass mix materials,
 % alpha-masked paint - is passed to PBRT verbatim), lights with piLightCreate, camera pose with
-% the recipe's from/to/up, piWrite, then piEXR2ISET. The render step is piRenderLocalWin.
+% the recipe's from/to/up, piWrite, then piEXR2ISET. The render step is s2r.renderLocal.
 % Absolute radiance: a reflectance-1 plane under the same lights is rendered once; the scene is
 % scaled so that plane would have luminance E/pi, E = clear-sky illuminance at the computed sun
-% elevation (s2r.scene.field). Then twinRender: distortion, defocus blur, OV9281 sensor;
+% elevation (s2r.scene.field). Then s2r.twinRender: distortion, defocus blur, OV9281 sensor;
 % s2r.camera.mjpeg applies the camera's MJPEG tables.
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD');
 if isempty(FIELD), FIELD = 'field_scene'; end
 VIEWS = getenv('VIEWS');
@@ -53,7 +53,7 @@ el = meta.sun_elevation_deg; az = meta.sun_azimuth_deg;
 sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];   % x east, y north
 % Sun and sky spectra 395-1005 nm (sunSkySpectra.m: solar shape with the 760/940 nm absorption
 % bands; sky = sun x Rayleigh/aerosol falloff). The white reference sets the absolute level.
-[sunSpd, skySpd] = sunSkySpectra();
+[sunSpd, skySpd] = s2r.sunSkySpectra();
 lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
               'cameracoordinate', false, 'from', sunDir, 'to', [0 0 0]), ...
           piLightCreate('sky', 'type', 'infinite', 'spd', skySpd, ...
@@ -66,7 +66,7 @@ R = piRead(wref, 'exporter', 'Copy');
 R.set('outputfile', fullfile(piRootPath, 'local', refName, [refName '.pbrt']));
 R = addLights(R, lights);
 piWrite(R); piLightWrite(R);
-refScene = readRadianceEXR(piRenderLocalWin(R), R);
+refScene = s2r.readRadianceEXR(s2r.renderLocal(R), R);
 Lw = sceneGet(refScene, 'mean luminance');
 radianceScale = (meta.illuminance_lux / pi) / Lw;
 fprintf('[field] sun el %.1f az %.1f deg, E %.0f lux; white ref %.4g cd/m2 -> scale %.4g\n', ...
@@ -89,7 +89,7 @@ for i = 1:size(V, 1)
     fprintf('\n[field] view %s: camera [%.1f %.1f %.2f] m\n', name, from);
     exrIn = '';                                               % REUSE_EXR=1: camera model only, no pbrt
     if ~isempty(getenv('REUSE_EXR')), exrIn = fullfile(outDir, 'radiance.exr'); end
-    T = twinRender(thisR, outDir, 'spp', spp, 'distance_m', norm(from - to), ...
+    T = s2r.twinRender(thisR, outDir, 'spp', spp, 'distance_m', norm(from - to), ...
         'meanLuminance', -1, 'radianceScale', radianceScale, 'exr', exrIn, ...
         'toneCurve', isempty(getenv('LINEAR_DN')));          % LINEAR_DN=1: pre-2026-12-07 linear output
     [~, ~, ext] = fileparts(T.exr);
@@ -108,7 +108,7 @@ fprintf('[field] wrote %s\n', outRoot);
 
 function R = addLights(R, lights)
 % ISET3d's 'Copy' path: piWrite Includes <name>_lights.pbrt after WorldBegin when thisR.lights is
-% set, and piLightWrite writes that file (twinRender calls it after piWrite). The asset-tree route
+% set, and piLightWrite writes that file (s2r.twinRender calls it after piWrite). The asset-tree route
 % (thisR.set('light', ..., 'add')) needs a parsed scene.
 R.lights = lights;
 end

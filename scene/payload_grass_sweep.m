@@ -11,7 +11,7 @@
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_grass';
@@ -53,7 +53,7 @@ if ~isempty(getenv('SHADOW_POSES'))                         % per height: drone 
     if isempty(sel) || strcmpi(sel, 'all'), idx = 1:size(P, 1); end
 end
 sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];
-[sunSpd, skySpd] = sunSkySpectra();
+[sunSpd, skySpd] = s2r.sunSkySpectra();
 lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
               'cameracoordinate', false, 'from', sunDir, 'to', [0 0 0]), ...
           piLightCreate('sky', 'type', 'infinite', 'spd', skySpd, 'specscale', meta.sky_fraction * sind(el) / pi)};
@@ -63,7 +63,7 @@ R = piRead(wref, 'exporter', 'Copy');
 R.set('outputfile', fullfile(piRootPath, 'local', refName, [refName '.pbrt']));
 R.lights = lights;
 piWrite(R); piLightWrite(R);
-refScene = readRadianceEXR(piRenderLocalWin(R), R);
+refScene = s2r.readRadianceEXR(s2r.renderLocal(R), R);
 radianceScale = (meta.illuminance_lux / pi) / sceneGet(refScene, 'mean luminance');
 
 for i = idx
@@ -94,7 +94,7 @@ for i = idx
     thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', [0 1 0]);
     fprintf('\n[grass] %d/%d %s: height %.2f m, payload offset [%.2f %.2f] m (%.1f deg off nadir), yaw %.0f\n', ...
         i, size(P, 1), name, h, off, atand(norm(off) / (h - zTop)), yaw);
-    T = twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, 'distance_m', h - zTop, ...
+    T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, 'distance_m', h - zTop, ...
         'meanLuminance', -1, 'radianceScale', radianceScale);
     fid = fopen(fullfile(outDir, 'pose.json'), 'w');
     fprintf(fid, '%s', jsonencode(struct('height_m', h, 'offset_m', off, 'yaw_deg', yaw, 'u', u, 'v', v, ...

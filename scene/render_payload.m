@@ -16,9 +16,9 @@ sceneName = getenv('PAYLOAD_SCENE'); if isempty(sceneName), sceneName = 'payload
 pbrtFile = fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']);
 outDir = fullfile(work, 'renders', sceneName);
 if ~isfolder(outDir), mkdir(outDir); end
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 
-% Renderer: piRenderLocalWin uses the native pbrt.exe (%USERPROFILE%\projects\pbrt-v4-cu129) when
+% Renderer: s2r.renderLocal uses the native pbrt.exe (%USERPROFILE%\projects\pbrt-v4-cu129) when
 % present - GPU at >= 80 spp, CPU below (PBRT_DEVICE overrides) - else Docker. The Docker prefs below
 % are the iset3d/docs/setting-up-iset3d.md local-CPU setup (':test': ':latest' needs AVX-512).
 % SPP env: default 32 (~8 s, CPU); SPP=256 for final quality (~29 s, GPU).
@@ -46,7 +46,7 @@ end
 % lights
 el = deg2rad(50); az = deg2rad(30);
 sunDir = 100 * [cos(el)*cos(az), cos(el)*sin(az), sin(el)];
-[sunSpd, skySpd] = sunSkySpectra();      % 395-1005 nm, same as render_field.m
+[sunSpd, skySpd] = s2r.sunSkySpectra();      % 395-1005 nm, same as render_field.m
 sun = piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
     'cameracoordinate', false, 'from', sunDir, 'to', [0 0 0]);
 skyScale = 0.18 * sin(el) / pi;          % sky horizontal irradiance = 18% of the sun's
@@ -56,7 +56,7 @@ thisR.lights = {sun, sky};      % Copy recipe: piWrite Includes the lights file 
 % Render + twin (overscan, distortion, defocus blur at this height, OV9281 sensor): twinRender.m.
 % The scene is scaled to ~6000 cd/m^2 mean (sunny day, 20% ground).
 meta = jsondecode(fileread(fullfile(work, 'scenes', sceneName, 'scene_meta.json')));
-T = twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, ...
+T = s2r.twinRender(thisR, outDir, 'W', W, 'H', H, 'spp', spp, ...
     'distance_m', meta.height_m - 0.431, 'meanLuminance', 6000);   % blur at the payload top (431 mm)
 save(fullfile(outDir, 'twin.mat'), '-struct', 'T', '-v7.3');
 fprintf('wrote %s\n', outDir);

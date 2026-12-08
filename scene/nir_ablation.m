@@ -13,7 +13,7 @@
 ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
+addpath(fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD'); if isempty(FIELD), FIELD = 'field_nir_base'; end
 VIEWS = getenv('VIEWS');
 python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
@@ -30,11 +30,11 @@ for i = 1:numel(d)
     end
     thisR.set('from', view.from(:)'); thisR.set('to', view.to(:)'); thisR.set('up', view.up(:)');
     outDir = fullfile(work, 'renders', [FIELD '_vis'], name);
-    T = twinRender(thisR, outDir, 'spp', view.spp, 'distance_m', norm(view.from - view.to), ...
+    T = s2r.twinRender(thisR, outDir, 'spp', view.spp, 'distance_m', norm(view.from - view.to), ...
         'meanLuminance', -1, 'radianceScale', view.radiance_scale, ...
         'exr', fullfile(vdir, 'radiance.exr'), 'maxWave', 700);
     % NIR share of the full-band frame's signal (electrons summed over the frame, split at 700 nm)
-    F = twinRender(thisR, fullfile(work, 'renders', 'nir_ablation', FIELD, name), 'spp', view.spp, ...
+    F = s2r.twinRender(thisR, fullfile(work, 'renders', 'nir_ablation', FIELD, name), 'spp', view.spp, ...
         'distance_m', norm(view.from - view.to), 'meanLuminance', -1, 'radianceScale', view.radiance_scale, ...
         'exr', fullfile(vdir, 'radiance.exr'), 'exposure_s', view.exposure_s);
     w = oiGet(F.oi, 'wave'); qe = sensorGet(F.sensor, 'spectral qe');
