@@ -82,6 +82,10 @@ Each study is a MATLAB function with name-value arguments; `help <name>` lists t
 | `payloadSweep` | camera-setting tolerance on grey ground (camera only) |
 | `payloadPoseSweep` | grey-ground pose sweep (superseded by `payloadGrassSweep`) |
 
+For camera *sequences* (a descent, a hover), the engine function `s2r.renderPayloadPoses(trajectory.csv, outDir, ...)`
+renders the payload on grass along a trajectory, one frame at a time through the safety gates; the studies
+that use it live in `../tracking_tests`.
+
 Long runs: `experiments/run_pending_renders.ps1` (render queue with a GPU smoke test first),
 `rerun_camera_stage.ps1` (camera model only, after a camera-model change), `height_sweep.ps1`.
 Create `work/STOP_SWEEP` to stop a sweep cleanly between renders.
