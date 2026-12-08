@@ -20,6 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from s2r.eval.rings import core
+
 ap = argparse.ArgumentParser()
 ap.add_argument("root")
 ap.add_argument("--truth-k", type=int, default=0)
@@ -38,14 +40,8 @@ for d in sorted(p for p in Path(a.root).iterdir() if p.is_dir()):
     if not r.get("found") or "ang" not in r["group"][0]:
         rows.append((d.name, None)); continue
     img = cv2.imread(str(d / "3_mjpeg.png"), cv2.IMREAD_GRAYSCALE).astype(np.float32)
-    # reference ellipse: the largest one consistent with the group (centre within 2 px + 3% of a of the median
-    # centre, axis ratio within 5% of the median). The group's loose tolerance can admit a payload+shadow blob
-    # (seen at 2 m: a 120 x 87 px ellipse took over as "largest" and the code was misread)
-    G = r["group"]
-    mcx, mcy = np.median([e["cx"] for e in G]), np.median([e["cy"] for e in G])
-    mq = np.median([e["b"] / e["a"] for e in G])
-    ok = [e for e in G if np.hypot(e["cx"] - mcx, e["cy"] - mcy) < 2 + 0.03 * e["a"] and e["b"] / e["a"] > 0.95 * mq]
-    g = max(ok or G, key=lambda e: e["a"])
+    # reference ellipse: the largest one in the group's consistent core (s2r.eval.rings.core)
+    g = max(core(r["group"]), key=lambda e: e["a"])
     t = np.radians(g["ang"])
     ex = rho[:, None] * g["a"] * np.cos(phi)[None]
     ey = rho[:, None] * g["b"] * np.sin(phi)[None]

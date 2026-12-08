@@ -2,17 +2,8 @@
 
     .venv/Scripts/python.exe -m s2r.eval.payload work/renders/payload_sweep [--scene payload_scene]
 
-Detector (generic, and it never uses an absolute DN threshold, because the camera's tone curve, AE
-and GAMMA move every level):
-  1. adaptive threshold: each pixel against the mean of its 41x41 neighbourhood (+ a margin of
-     0.5 x that neighbourhood's std), both polarities, so only LOCAL contrast matters;
-  2. contours -> ellipse fits; keep closed, ellipse-shaped ones (area within 25% of the fitted
-     ellipse, axis ratio > 0.6, 3-60 px semi-major);
-  3. group ellipses whose centres agree within 2 px + 15% of the larger radius; a group with >= 2
-     ellipses of different sizes is a concentric-ring candidate; the best group has the most ring
-     sizes, then the largest total edge strength (gradient along the contours / the frame's median
-     gradient), so weak noise blobs on flat ground lose to real ring edges.
-     The centre is the mean of the group's ellipse centres.
+Detector: s2r.eval.rings (adaptive threshold -> ellipse fits -> concentric group; the centre is the
+mean centre of the group's consistent core).
 Truth: the funnel's axis at the rings' mean height, projected through the calibrated camera
 (pose from scene_meta.json; K + distortion from the intrinsics, as s2r.eval.field does).
 Also reports the ring contrast: white band vs the black cone beside it, in DN and as CNR.
@@ -26,6 +17,7 @@ import cv2
 import numpy as np
 
 from s2r.eval.field import camera_pose, project
+from s2r.eval.rings import best_group, centre, ellipses
 from s2r.paths import INTRINSICS, SCENES
 from s2r.scene.payload_model import GEOMETRY
 
@@ -47,50 +39,6 @@ def truth(h, ox, oy, lift=0.0):
     z = Z_RING + lift
     R, t = camera_pose([0, 0, h], [0, 0, 0], [0, 1, 0])
     return project([[ox, oy, z]], R, t, K, dist)[0][0], K[0, 0] / (h - z)
-
-
-def ellipses(img):
-    g = img.astype(np.float32)
-    mu = cv2.blur(g, (41, 41))
-    sd = np.sqrt(np.maximum(cv2.blur(g * g, (41, 41)) - mu * mu, 0))
-    margin = 0.5 * sd
-    # edge strength, relative to the frame's typical gradient: scores each contour (rings are strong
-    # edges; noise blobs on flat ground are weak), so it stays free of absolute DN
-    grad = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
-    gscale = float(np.median(grad)) + 1e-3
-    out = []
-    for pol in (1, -1):
-        bw = ((pol * (g - mu)) > margin).astype(np.uint8)
-        cs, _ = cv2.findContours(bw, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
-        for c in cs:
-            if len(c) < 10:
-                continue
-            (cx, cy), (A, B), ang = cv2.fitEllipse(c)
-            a_, b_ = max(A, B) / 2, min(A, B) / 2
-            if not (3 <= a_ <= 150) or b_ / a_ < 0.6:
-                continue
-            area = cv2.contourArea(c)
-            if abs(area - np.pi * a_ * b_) > 0.25 * np.pi * a_ * b_:
-                continue
-            pts = c[:, 0, :]
-            strength = float(grad[pts[:, 1], pts[:, 0]].mean() / gscale)
-            out.append((cx, cy, a_, b_, pol, strength, ang if A >= B else ang + 90.0))   # last: major-axis angle, deg
-    return out
-
-
-def best_group(E):
-    best = None
-    for i, e in enumerate(E):
-        # centres agree within 2 px + 15% of the larger ellipse (parallax of the sloped cone and the
-        # payload's side wall shift the outer ring's centre off nadir)
-        grp = [f for f in E if np.hypot(f[0] - e[0], f[1] - e[1]) < 2.0 + 0.15 * max(e[2], f[2])]
-        sizes = sorted({round(f[2]) for f in grp})
-        if len(sizes) < 2:
-            continue
-        key = (len(sizes), sum(f[5] for f in grp))   # then total edge strength
-        if best is None or key > best[0]:
-            best = (key, grp)
-    return best[1] if best else None
 
 
 def band_contrast(img, c_true, px_per_m):
@@ -126,12 +74,12 @@ for v in sorted(p for p in a.sweep.iterdir() if (p / "3_mjpeg.png").is_file()):
         res["exposure_ms"] = json.loads(vj.read_text())["exposure_s"] * 1000
     ov = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
     if grp:
-        c = np.mean([[f[0], f[1]] for f in grp], 0)
+        c = centre(grp)
         err = float(np.hypot(*(c - c_true)))
         res.update(found=bool(err < 3 or err / px_per_m < 0.03), centre_px=c.tolist(), err_px=err, err_cm=err / px_per_m * 100,
-                   group=[dict(cx=f[0], cy=f[1], a=f[2], b=f[3], pol=f[4], strength=f[5], ang=f[6]) for f in grp])
+                   group=grp)
         for f in grp:
-            cv2.ellipse(ov, ((f[0], f[1]), (2 * f[2], 2 * f[3]), f[6]), (0, 255, 0) if f[4] > 0 else (255, 128, 0), 1)
+            cv2.ellipse(ov, ((f["cx"], f["cy"]), (2 * f["a"], 2 * f["b"]), f["ang"]), (0, 255, 0) if f["pol"] > 0 else (255, 128, 0), 1)
     else:
         res.update(found=False)
     cv2.drawMarker(ov, tuple(int(round(x)) for x in c_true), (0, 0, 255), cv2.MARKER_CROSS, 8, 1)
