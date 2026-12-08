@@ -61,6 +61,7 @@ untracked inside the dbvf-studies repo, so that tar is the only rollback until g
 - **C3. `cnr` metric invalid off nadir:** same truth-mask cause.
 - **C4. Detector reference ellipse:** the group admits payload+shadow blobs (fixed in `decode_id2` only,
   not in `evaluate_payload`'s centre, which averages every group member).
+  **Done (S6b):** `s2r.eval.rings.core()` feeds both; centre error 2.63 -> 0.08 px at 2 m, no outcome changed.
 - **C5. The hole-floor ring is rendered but never scored.**
 
 ### Performance
@@ -68,8 +69,13 @@ untracked inside the dbvf-studies repo, so that tar is the only rollback until g
   the 1.4 M-triangle field recipe every pose (`piRead`/`piWrite` with the Copy exporter, ~53 MB scene
   folder), plus the twin. Read once and change only the camera plus `payload_world.pbrt`; to be
   profiled first.
+  **Measured 2026-12-08 (CPU, no render):** payload writer 0.2 s, `piRead` 0.2 s, `piWrite` 0.7 s,
+  camera stage 9.0 s (61 bands). So the read/write hypothesis is wrong; the remaining ~18 s is inside
+  `s2r.renderLocal` (preflights, pbrt start-up and scene upload). Profiling that needs a GPU render.
 - **P2. `twinRender` distortion warp:** `interp2` once per band (61 x 1 M px). A single precomputed
   sparse/bilinear operator or `griddedInterpolant` reuse should be several times faster. To be profiled.
+  **Measured, not worth it:** the interp2 loop is 0.62 s per frame; a cached sparse operator applies in
+  0.14 s (identical to 4e-16). Saves ~0.5 s of ~60 s per pose: left as is.
 - **P3. White-reference render repeated per sweep invocation:** cache it per lighting.
 
 ## 3. Proposed architecture
