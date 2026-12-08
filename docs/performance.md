@@ -1,7 +1,8 @@
 # Render speed: where the time goes
 
 Measured 2026-12-08 on the RTX 5080 Laptop (16 GB) with the native pbrt-v4 NIR build (61 bands).
-Since then the film fix below (`build_nir_devfilm`) has cut pbrt's time per grass pose from 65 s to 46 s.
+Since then two pbrt patches (device-memory film, register cap 255; build `build_nir_s2r`) have cut pbrt's
+time per grass pose from 65 s to 40 s.
 
 ## How to measure
 
@@ -28,16 +29,16 @@ Since then the film fix below (`build_nir_devfilm`) has cut pbrt's time per gras
 The white-reference render (64 x 40 px, CPU) costs ~2 s once per sweep run: not worth caching.
 The distortion warp (61 `interp2` calls) costs 0.6 s per frame: not worth replacing.
 
-With the device-memory film (`build_nir_devfilm`, same scene, same queue cap 524288), pbrt takes
-46 s instead of 65 s:
+Same scene, same queue cap (524288). The patches went in one after the other: the device-memory film
+first, then the register cap on top of it.
 
-| pbrt stage | `build_nir` s | `build_nir_devfilm` s |
-|---|---|---|
-| create film | 5.9 | 0.002 |
-| acceleration structures for the 50 grass-blade definitions | 9.1 | 2.5 |
-| rendering (GPU kernels) | 38.7 | 38.5 |
-| film → output pixels | 6.3 | 0.9 |
-| whole pbrt process | 64.5 | 46.1 |
+| pbrt stage | `build_nir` (original) s | + device film s | + register cap 255 (`build_nir_s2r`) s |
+|---|---|---|---|
+| create film | 5.9 | 0.002 | 0.002 |
+| acceleration structures for the 50 grass-blade definitions | 9.1 | 2.5 | 2.5 |
+| rendering (GPU kernels) | 38.7 | 38.5 | 33.5 |
+| film → output pixels | 6.3 | 0.9 | 0.9 |
+| whole pbrt process | 64.5 | 46.1 | 40.4 |
 
 The acceleration structures got faster too: building them no longer competes with the film's
 managed-memory page traffic.
@@ -60,12 +61,12 @@ Windows (WDDM), CUDA managed memory has no on-demand page migration or prefetch,
 
 ## Done: film pixels in device memory (2026-12-08)
 
-`renderer/pbrt-win/devfilm_gbuffer-device-memory.patch` (on top of the tree's other local patches)
-changes only `GBufferFilm` in `src/pbrt/film.h/.cpp`. For non-interactive GPU renders, the pixels are
+Patch 0005 in `renderer/pbrt-win/patches/` changes only `GBufferFilm` in `src/pbrt/film.h/.cpp`. The
+CUDA calls are in `src/pbrt/sim2real/device_film.cpp`. For non-interactive GPU renders, the pixels are
 `cudaMalloc`'d and zeroed with `cudaMemset`; all-zero bytes are exactly the value-initialised pixel the
 original code built. Before output, the whole buffer comes back in one `cudaMemcpy`. CPU renders and
-the GUI/display server keep the original allocation. Build: `build_win_gpu_cu129_nir_devfilm.cmd` →
-`build_nir_devfilm/pbrt.exe`; `build_nir` stays as the fallback candidate in `sim2real.local.json`.
+the GUI/display server keep the original allocation. The current build is `build_nir_s2r/pbrt.exe`;
+the original `build_nir` stays as the fallback candidate in `sim2real.local.json`.
 
 How it was checked: images were compared over all 67 EXR channels, old build against new, with
 two runs of the old build as the noise floor.
@@ -82,6 +83,33 @@ two runs of the old build as the noise floor.
 - The payload was found with a 0.07 px centre error.
 - A new pbrt binary's first GPU run compiles its OptiX kernels (~45 s, once). Later runs use the
   driver's cache.
+
+## Done: CUDA register cap 255 for the NIR build (2026-12-08)
+
+The 31-band build is much faster than the 61-band one on the same small grass scene (336 x 210, 4
+spp; average per kernel launch):
+
+| kernel | 31 bands, ms | 61 bands, ms | ratio |
+|---|---|---|---|
+| ray tracing (closest hit) | 0.33 | 1.77 | 5.4 |
+| DiffuseTransmission material | 0.53 | 1.73 | 3.3 |
+| film update | 0.47 | 1.16 | 2.5 |
+
+- **Why the material kernels slow down:** each 61-band spectrum is 244 bytes. The kernels sit at
+  pbrt's 128-register cap with a 12–15 KB stack per thread (`cuobjdump --dump-resource-usage`), so
+  spectral data spills to local memory.
+- **The change:** patch 0006 makes the cap a CMake cache option, `PBRT_CUDA_MAXRREGCOUNT`
+  (default 128, as upstream). The NIR build script sets 255.
+- **Result on the grass pose:**
+  - DiffuseTransmission material: 17.0 → 14.0 s;
+  - diffuse material: 1.1 → 0.6 s;
+  - film update: 2.3 → 1.9 s;
+  - whole pbrt process: 46.1 → 40.4 s.
+- **Accuracy:** images match within the run-to-run noise (relative L1 1.44e-3, against 1.43e-3
+  old vs old).
+- **What is left:** the remaining kernel time is mostly the spectral data itself (grass material
+  14 s, ray tracing 12 s). Nsight Compute could tell the two apart, but it needs GPU
+  performance-counter access, which is off on this machine (ERR_NVGPUCTRPERM).
 
 ## Options (not done; each changes the renderer or the camera model, so they need a decision)
 

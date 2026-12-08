@@ -1,0 +1,130 @@
+From d07658a5b3beb1832fc218a8e641c3ad85b87f1b Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:22:17 -0800
+Subject: [PATCH 2/7] sim2real: build the GPU renderer with nvcc + MSVC on
+ Windows
+
+- The g-buffer film's spectral-basis SVD (Eigen BDCSVD) moves to
+  src/pbrt/sim2real/spectral_basis.cpp, compiled by the host compiler: film.cpp is
+  compiled by nvcc in GPU builds and nvcc rejects the BDCSVD template. Thin V and its
+  first nbasis columns, as before.
+- vecmath_test.cpp: one more std::min initializer-list call made binary, as upstream
+  b3428aa does in the library.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                       |  2 ++
+ src/pbrt/film.cpp                    | 10 +++-------
+ src/pbrt/sim2real/spectral_basis.cpp | 15 +++++++++++++++
+ src/pbrt/sim2real/spectral_basis.h   | 21 +++++++++++++++++++++
+ src/pbrt/util/vecmath_test.cpp       |  3 ++-
+ 5 files changed, 43 insertions(+), 8 deletions(-)
+ create mode 100644 src/pbrt/sim2real/spectral_basis.cpp
+ create mode 100644 src/pbrt/sim2real/spectral_basis.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ab5bb8e..57f5ba9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -530,6 +530,8 @@ set (PBRT_SOURCE
+   src/pbrt/cameras.cpp
+   src/pbrt/film.cpp
+   src/pbrt/filters.cpp
++  # sim2real additions (src/pbrt/sim2real/README.md); host compiler only
++  src/pbrt/sim2real/spectral_basis.cpp
+   src/pbrt/interaction.cpp
+   src/pbrt/lights.cpp
+   src/pbrt/lightsamplers.cpp
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index 102b976..f8eaa7d 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -31,6 +31,7 @@
+ #include <iostream>
+ #include <vector>
+ #include <Eigen/Dense>
++#include <pbrt/sim2real/spectral_basis.h>  // sim2real: host-only SVD (nvcc rejects BDCSVD)
+ 
+ 
+ using namespace std;
+@@ -993,13 +994,8 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     });
+     // if writeSpectralBasis is enabled, coefficients file needs to written out seperately
+     if (writeBasis) {
+-        Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
+-        Eigen::MatrixXf basis = svd.matrixV();
+-        Eigen::MatrixXf new_basis(basis.rows(), nbasis);
+-
+-        for (int i = 0; i < nbasis; ++i) {
+-            new_basis.col(i) = basis.col(i);
+-        }
++        // sim2real: the SVD is in sim2real/spectral_basis.cpp, compiled by the host compiler
++        Eigen::MatrixXf new_basis = sim2real::SpectralBasisTopN(spectralData, nbasis);
+ 
+ 
+         Eigen::MatrixXf coef = spectralData * new_basis;
+diff --git a/src/pbrt/sim2real/spectral_basis.cpp b/src/pbrt/sim2real/spectral_basis.cpp
+new file mode 100644
+index 0000000..46645f5
+--- /dev/null
++++ b/src/pbrt/sim2real/spectral_basis.cpp
+@@ -0,0 +1,15 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++// Compiled by the host C++ compiler only (see spectral_basis.h).
++
++#include <pbrt/sim2real/spectral_basis.h>
++
++namespace pbrt {
++namespace sim2real {
++
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis) {
++    Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
++    return svd.matrixV().leftCols(nbasis);
++}
++
++}  // namespace sim2real
++}  // namespace pbrt
+diff --git a/src/pbrt/sim2real/spectral_basis.h b/src/pbrt/sim2real/spectral_basis.h
+new file mode 100644
+index 0000000..1b190a5
+--- /dev/null
++++ b/src/pbrt/sim2real/spectral_basis.h
+@@ -0,0 +1,21 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++//
++// Host-only SVD for the g-buffer film's spectral-basis output (a feature of the ISET
++// fork). It lives in its own translation unit because film.cpp is compiled by nvcc in
++// GPU builds, and nvcc rejects Eigen's BDCSVD template.
++
++#ifndef PBRT_SIM2REAL_SPECTRAL_BASIS_H
++#define PBRT_SIM2REAL_SPECTRAL_BASIS_H
++
++#include <Eigen/Dense>
++
++namespace pbrt {
++namespace sim2real {
++
++// The first nbasis right-singular vectors of spectralData (pixels x bands).
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis);
++
++}  // namespace sim2real
++}  // namespace pbrt
++
++#endif  // PBRT_SIM2REAL_SPECTRAL_BASIS_H
+diff --git a/src/pbrt/util/vecmath_test.cpp b/src/pbrt/util/vecmath_test.cpp
+index 4569c6e..0c27ec9 100644
+--- a/src/pbrt/util/vecmath_test.cpp
++++ b/src/pbrt/util/vecmath_test.cpp
+@@ -552,7 +552,8 @@ TEST(SphericalTriangleArea, RandomSampling) {
+ 
+         Vector3f axis = Normalize(a + b + c);
+         Frame frame = Frame::FromZ(axis);
+-        Float cosTheta = std::min({Dot(a, axis), Dot(b, axis), Dot(c, axis)});
++        // sim2real: binary min, as upstream b3428aa does elsewhere (MSVC device miscompile)
++        Float cosTheta = std::min(Dot(a, axis), std::min(Dot(b, axis), Dot(c, axis)));
+ 
+         Float area = SphericalTriangleArea(a, b, c);
+         bool sampleSphere = area > Pi;
+-- 
+2.56.0.windows.4
+

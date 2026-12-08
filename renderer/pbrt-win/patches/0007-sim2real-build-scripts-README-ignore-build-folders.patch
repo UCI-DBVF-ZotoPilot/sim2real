@@ -1,0 +1,151 @@
+From 9f21d7bd3b25241d7f5c27b018c9f8e244cb17b1 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:25:45 -0800
+Subject: [PATCH 7/7] sim2real: build scripts, README, ignore build folders
+
+- sim2real/build_win_gpu_cu129.cmd (31 bands) and build_win_gpu_cu129_nir.cmd (61 bands,
+  register cap 255), each taking an optional build folder name. Toolchain: CUDA 12.9,
+  MSVC 14.44, OptiX SDK 8.0.0, sm_120.
+- src/pbrt/sim2real/README.md: what this branch changes, where each change lives, the
+  hooks in upstream files, licence notes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .gitignore                           |  3 ++
+ sim2real/build_win_gpu_cu129.cmd     | 27 ++++++++++++++++++
+ sim2real/build_win_gpu_cu129_nir.cmd | 28 +++++++++++++++++++
+ src/pbrt/sim2real/README.md          | 42 ++++++++++++++++++++++++++++
+ 4 files changed, 100 insertions(+)
+ create mode 100644 sim2real/build_win_gpu_cu129.cmd
+ create mode 100644 sim2real/build_win_gpu_cu129_nir.cmd
+ create mode 100644 src/pbrt/sim2real/README.md
+
+diff --git a/.gitignore b/.gitignore
+index 97d839a..c3483ef 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -7,3 +7,6 @@ src/build
+ build/
+ .vscode/
+ .cache/
++# sim2real: build folders and logs
++build_*/
++build*_log.txt
+diff --git a/sim2real/build_win_gpu_cu129.cmd b/sim2real/build_win_gpu_cu129.cmd
+new file mode 100644
+index 0000000..bad83df
+--- /dev/null
++++ b/sim2real/build_win_gpu_cu129.cmd
+@@ -0,0 +1,27 @@
++@echo off
++rem 31-band visible GPU build (395-705 nm, upstream spectral range), upstream register cap.
++rem ISET's GPU recipe (iset3d/docker/build/gpu/Dockerfile_gpu) on native Windows, changing only what
++rem this laptop forces: sm_120 (RTX 5080, Blackwell) needs CUDA >= 12.8, so CUDA 12.9 instead of 12.4.
++rem Source: this tree, branch sim2real (src/pbrt/sim2real/README.md). OptiX SDK 8.0.0, MSVC v143
++rem (VS 2022 14.44 toolset, the one CUDA 12.9 supports).
++rem Usage: build_win_gpu_cu129.cmd [build folder name, default build]
++set VS=C:\Program Files\Microsoft Visual Studio\18\Community
++set CM=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake
++set CUDA129=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9
++set OUT=build
++if not "%~1"=="" set OUT=%~1
++set SRC=%~dp0..
++if not exist "%CUDA129%\bin\nvcc.exe" (echo CUDA 12.9 not found at %CUDA129% & exit /b 1)
++call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44 >nul || exit /b 1
++set PATH=%CUDA129%\bin;%PATH%
++set CUDA_PATH=%CUDA129%
++"%CM%\CMake\bin\cmake.exe" -S "%SRC%" -B "%SRC%\%OUT%" -G Ninja -Wno-dev ^
++  -DCMAKE_MAKE_PROGRAM="%CM%\Ninja\ninja.exe" -DCMAKE_BUILD_TYPE=Release ^
++  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
++  -DCMAKE_CUDA_COMPILER="%CUDA129:\=/%/bin/nvcc.exe" ^
++  -DCUDAToolkit_ROOT="%CUDA129:\=/%" ^
++  -DPBRT_OPTIX7_PATH="C:/ProgramData/NVIDIA Corporation/OptiX SDK 8.0.0" ^
++  -DPBRT_GPU_SHADER_MODEL=sm_120 ^
++  -DGSL_ROOT_DIR="%USERPROFILE%/projects/vcpkg/installed/x64-windows-static-md" || exit /b 1
++rem -j 8 of 24 threads: keeps the machine responsive (crash-safety rule)
++"%CM%\Ninja\ninja.exe" -C "%SRC%\%OUT%" -j 8 pbrt_exe
+diff --git a/sim2real/build_win_gpu_cu129_nir.cmd b/sim2real/build_win_gpu_cu129_nir.cmd
+new file mode 100644
+index 0000000..d5013b7
+--- /dev/null
++++ b/sim2real/build_win_gpu_cu129_nir.cmd
+@@ -0,0 +1,28 @@
++@echo off
++rem 61-band NIR GPU build (PBRT_NIR_1000: 395-1005 nm), CUDA register cap 255.
++rem ISET's GPU recipe (iset3d/docker/build/gpu/Dockerfile_gpu) on native Windows, changing only what
++rem this laptop forces: sm_120 (RTX 5080, Blackwell) needs CUDA >= 12.8, so CUDA 12.9 instead of 12.4.
++rem Source: this tree, branch sim2real (src/pbrt/sim2real/README.md). OptiX SDK 8.0.0, MSVC v143
++rem (VS 2022 14.44 toolset, the one CUDA 12.9 supports).
++rem Usage: build_win_gpu_cu129_nir.cmd [build folder name, default build_nir]
++set VS=C:\Program Files\Microsoft Visual Studio\18\Community
++set CM=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake
++set CUDA129=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9
++set OUT=build_nir
++if not "%~1"=="" set OUT=%~1
++set SRC=%~dp0..
++if not exist "%CUDA129%\bin\nvcc.exe" (echo CUDA 12.9 not found at %CUDA129% & exit /b 1)
++call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44 >nul || exit /b 1
++set PATH=%CUDA129%\bin;%PATH%
++set CUDA_PATH=%CUDA129%
++"%CM%\CMake\bin\cmake.exe" -S "%SRC%" -B "%SRC%\%OUT%" -G Ninja -Wno-dev ^
++  -DCMAKE_MAKE_PROGRAM="%CM%\Ninja\ninja.exe" -DCMAKE_BUILD_TYPE=Release ^
++  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
++  -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /DPBRT_NIR_1000" -DCMAKE_CUDA_FLAGS="-DPBRT_NIR_1000" ^
++  -DCMAKE_CUDA_COMPILER="%CUDA129:\=/%/bin/nvcc.exe" ^
++  -DCUDAToolkit_ROOT="%CUDA129:\=/%" ^
++  -DPBRT_OPTIX7_PATH="C:/ProgramData/NVIDIA Corporation/OptiX SDK 8.0.0" ^
++  -DPBRT_GPU_SHADER_MODEL=sm_120 -DPBRT_CUDA_MAXRREGCOUNT=255 ^
++  -DGSL_ROOT_DIR="%USERPROFILE%/projects/vcpkg/installed/x64-windows-static-md" || exit /b 1
++rem -j 8 of 24 threads: keeps the machine responsive (crash-safety rule)
++"%CM%\Ninja\ninja.exe" -C "%SRC%\%OUT%" -j 8 pbrt_exe
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+new file mode 100644
+index 0000000..702f33c
+--- /dev/null
++++ b/src/pbrt/sim2real/README.md
+@@ -0,0 +1,42 @@
++# sim2real additions to pbrt-v4
++
++This tree is pbrt-v4 as forked by ISET (`scienstanford/pbrt-v4` @ db02147, Apache License 2.0,
++see `LICENSE.txt` at the top), plus one upstream fix and a small set of changes for the DBVF
++sim2real digital twin (native Windows, RTX 5080 / sm_120, 61-band NIR). It is kept local; the
++git remotes have their push URLs disabled.
++
++## Where things are
++
++- **Our code** lives in this folder, `src/pbrt/sim2real/`. Each file starts with
++  "sim2real addition, not part of pbrt-v4".
++- **Upstream files** contain only the hooks that call into it. Each hook is marked with a
++  `sim2real:` comment, so `git grep -n "sim2real:"` lists them all.
++- **Build scripts** are in `sim2real/` at the top of the tree.
++- **History:** branch `sim2real`, one commit per change on top of db02147. Running
++  `git log db02147..sim2real` shows them, and `git diff db02147 sim2real` gives the whole change.
++
++| change | our files | hooks in upstream files |
++|---|---|---|
++| upstream mmp/pbrt-v4 b3428aa (k-badz): recent-MSVC device miscompile workaround (`std::min/max({...})`, `copysign`, `RGBToSpectrumTable::res`) | (upstream code, cherry-picked) | film.cpp/h, lights.cpp, shapes.cpp, util/color.h, util/math.h, util/mipmap.cpp, util/spectrum.cpp, util/vecmath.h |
++| Windows nvcc build: the g-buffer's spectral-basis SVD (Eigen) moved to a host-only file; one more initializer-list `std::min` in a test | `spectral_basis.h/.cpp` | film.cpp (call), util/vecmath_test.cpp, CMakeLists.txt (source list) |
++| any band count in the g-buffer film, and the 395-1005 nm / 61-band range under `PBRT_NIR_1000` | `spectral_range.h` | util/spectrum.h (include), film.h (`LambdaToBucket`), film.cpp (channel names, radiance output) |
++| wavefront queue cap: `PBRT_MAX_SAMPLES` environment variable (queue memory grows with bands) | `queue_cap.h/.cpp` | wavefront/integrator.cpp |
++| g-buffer film pixels in plain device memory for non-interactive GPU renders (managed memory is slow on Windows): pbrt 65 s → 46 s per grass frame | `device_film.h/.cpp` | film.h (pixel storage, `PixelAt`), film.cpp (allocation, read-back) |
++| register cap for CUDA kernels as a cache option, `PBRT_CUDA_MAXRREGCOUNT` (default 128 as upstream; the NIR build script sets 255: 46.1 s → 40.2 s per grass frame, kernels spill 61-band spectra to local memory) | | CMakeLists.txt |
++
++## Build (Windows)
++
++`sim2real/build_win_gpu_cu129_nir.cmd [folder]` → `build_nir/pbrt.exe` (61 bands), and
++`sim2real/build_win_gpu_cu129.cmd [folder]` → `build/pbrt.exe` (31 bands, visible). Build folders
++and logs are git-ignored. Toolchain: CUDA 12.9,
++MSVC 14.44, OptiX SDK 8.0.0. The compatibility matrix is in the sim2real repo, at
++`renderer/COMPATIBILITY.md`.
++
++## Licence notes
++
++- pbrt-v4 is Apache-2.0. So are the cherry-picked upstream commit and the ISET fork's changes.
++- If this tree is ever given to anyone, the Apache licence asks for three things:
++  - keep `LICENSE.txt`;
++  - keep the existing copyright headers;
++  - mark modified files. The `sim2real:` hook comments and this README do that.
++- The files in this folder are the sim2real project's own work.
+-- 
+2.56.0.windows.4
+

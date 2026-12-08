@@ -1,0 +1,31 @@
+# Our pbrt-v4 build: source of truth
+
+The renderer is pbrt-v4 as forked by ISET (`scienstanford/pbrt-v4` @ db02147, Apache-2.0),
+plus the commits in [`patches/`](patches/):
+- 0001 is the upstream mmp/pbrt-v4 b3428aa MSVC fix, by its original author;
+- 0002-0007 are our changes.
+
+Our code lives in its own files, under `src/pbrt/sim2real/`. The upstream files only call
+into it, and each call is marked `sim2real:`. The patches add a README in that folder with
+the full list of changes.
+
+On this laptop the tree is `%USERPROFILE%\projects\pbrt-v4-cu129`, on its local branch
+`sim2real`. Both git remotes there have their push URLs disabled.
+
+## Rebuilding the tree elsewhere
+
+```powershell
+git clone https://github.com/scienstanford/pbrt-v4.git --recursive
+cd pbrt-v4
+git switch -c sim2real db02147
+git am <path to sim2real>\renderer\pbrt-win\patches\*.patch
+sim2real\build_win_gpu_cu129_nir.cmd        # -> build_nir\pbrt.exe (61 bands)
+```
+
+The toolchain and its compatibility checks are in [`../COMPATIBILITY.md`](../COMPATIBILITY.md).
+
+`ARCHIVE_cuda13.4_black-image_attempt.patch` is the failed CUDA 13.4 attempt, kept for the record
+(`docs/DEVELOPMENT.md`).
+
+After changing the tree, re-export the series:
+`git -C <tree> format-patch -o <sim2real>\renderer\pbrt-win\patches db02147..sim2real`.

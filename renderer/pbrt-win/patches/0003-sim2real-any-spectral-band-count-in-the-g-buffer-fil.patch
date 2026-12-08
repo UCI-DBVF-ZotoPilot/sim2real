@@ -1,0 +1,148 @@
+From 975648141062a7b0f328a4f0b4912206fcbc45b8 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:22:59 -0800
+Subject: [PATCH 3/7] sim2real: any spectral band count in the g-buffer film;
+ 61-band NIR range
+
+- film.cpp/film.h: radiance channel names, radiance output and LambdaToBucket follow
+  NSpectrumSamples and Lambda_min/max instead of a hard-coded 31 bands over 395-705 nm
+  (the 16-band branch is covered by the same loop).
+- PBRT_NIR_1000 (compile definition) takes the spectral constants from
+  src/pbrt/sim2real/spectral_range.h: 395-1005 nm, 61 bands of 10 nm. The OV9281 has no
+  IR-cut filter and grass is NIR-bright.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp                  | 33 ++++++++++--------------------
+ src/pbrt/film.h                    |  6 +++---
+ src/pbrt/sim2real/spectral_range.h | 19 +++++++++++++++++
+ src/pbrt/util/spectrum.h           |  6 ++++++
+ 4 files changed, 39 insertions(+), 25 deletions(-)
+ create mode 100644 src/pbrt/sim2real/spectral_range.h
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index f8eaa7d..e03d14b 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -750,13 +750,10 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     // zhenyi
+     //---------------------Provide options to select output type---------------------------------
+     // create channel names
+-    string RadianceChannelNames[31] = {"Radiance.C01", "Radiance.C02","Radiance.C03", "Radiance.C04", "Radiance.C05",
+-                                    "Radiance.C06", "Radiance.C07", "Radiance.C08", "Radiance.C09", "Radiance.C10",
+-                                    "Radiance.C11", "Radiance.C12", "Radiance.C13", "Radiance.C14", "Radiance.C15",
+-                                    "Radiance.C16", "Radiance.C17", "Radiance.C18", "Radiance.C19", "Radiance.C20",
+-                                    "Radiance.C21", "Radiance.C22", "Radiance.C23", "Radiance.C24", "Radiance.C25",
+-                                    "Radiance.C26", "Radiance.C27", "Radiance.C28", "Radiance.C29", "Radiance.C30",
+-                                    "Radiance.C31"};
++    // sim2real: one channel per spectral band (31 visible, or 61 with PBRT_NIR_1000)
++    std::vector<string> RadianceChannelNames;
++    for (int i = 0; i < NSpectrumSamples; i++)
++        RadianceChannelNames.push_back(StringPrintf("Radiance.C%02d", i + 1));
+     string BasisChannelNames[5] = {"Coef.C01", "Coef.C02", "Coef.C03", "Coef.C04", "Coef.C05"};
+     string AlbedoChannelNames[3] = {"Albedo.R", "Albedo.G", "Albedo.B"};
+     string PositionChannelNames[3] = {"P.X", "P.Y", "P.Z"};
+@@ -770,7 +767,7 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     // check channel flag;
+     if (writeRadiance)
+     {
+-        for (int i = 0; i < 31; i++) {
++        for (int i = 0; i < NSpectrumSamples; i++) {  // sim2real: was 31
+             channelNames.push_back(RadianceChannelNames[i]);
+         }
+     }
+@@ -921,20 +918,12 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         if (writeRadiance)
+         {
+             ImageChannelDesc radianceDesc = image.GetChannelDesc(RadianceChannelNames);
+-            if (NSpectrumSamples==31)
+-            {
+-                image.SetChannels(pOffset, radianceDesc, {L[0], L[1], L[2], L[3], L[4], L[5],
+-                                L[6], L[7], L[8], L[9], L[10], L[11],
+-                                L[12], L[13], L[14], L[15],L[16], L[17], L[18], L[19], L[20],
+-                                L[21], L[22], L[23], L[24], L[25], L[26],
+-                                L[27], L[28], L[29], L[30]});
+-            }
+-            if (NSpectrumSamples==16)
+-            {
+-                image.SetChannels(pOffset, radianceDesc, {L[0], L[1], L[2], L[3], L[4], L[5],
+-                                L[6], L[7], L[8], L[9], L[10], L[11],
+-                                L[12], L[13], L[14], L[15]});
+-            }
++            // sim2real: any band count (was written out for 31 and 16 only)
++            Float Lv[NSpectrumSamples];
++            for (int c = 0; c < NSpectrumSamples; ++c)
++                Lv[c] = L[c];
++            image.SetChannels(pOffset, radianceDesc,
++                              pstd::span<const Float>(Lv, NSpectrumSamples));
+ 
+         }
+         if (writeBasis)
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index f3edb17..d27029f 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -383,9 +383,9 @@ class GBufferFilm : public FilmBase {
+    // Copied from spectralFilm, hard coded nBuckets, lambdaMin and lambdaMax --
+     PBRT_CPU_GPU
+     int LambdaToBucket(Float lambda) const {
+-        int nBuckets = 31;
+-        DCHECK_RARE(1e6f, lambda < 395 || lambda > 705);
+-        int bucket = nBuckets * (lambda - 395) / (705 - 395);
++        int nBuckets = NSpectrumSamples;  // sim2real: was 31 over a fixed 395-705 nm
++        DCHECK_RARE(1e6f, lambda < Lambda_min || lambda > Lambda_max);
++        int bucket = nBuckets * (lambda - Lambda_min) / (Lambda_max - Lambda_min);
+         return Clamp(bucket, 0, nBuckets - 1);
+     }
+     // GBufferFilm::Pixel Definition
+diff --git a/src/pbrt/sim2real/spectral_range.h b/src/pbrt/sim2real/spectral_range.h
+new file mode 100644
+index 0000000..dd52b9a
+--- /dev/null
++++ b/src/pbrt/sim2real/spectral_range.h
+@@ -0,0 +1,19 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++//
++// Visible + near-infrared spectral range for sensors without an IR-cut filter (OV9281):
++// 61 bands of 10 nm, centres 400-1000 nm. Included by pbrt/util/spectrum.h in place of
++// its own constants when PBRT_NIR_1000 is defined (build_win_gpu_cu129_nir.cmd).
++
++#ifndef PBRT_SIM2REAL_SPECTRAL_RANGE_H
++#define PBRT_SIM2REAL_SPECTRAL_RANGE_H
++
++#include <pbrt/pbrt.h>
++
++namespace pbrt {
++
++constexpr Float Lambda_min = 395, Lambda_max = 1005;
++static constexpr int NSpectrumSamples = 61;
++
++}  // namespace pbrt
++
++#endif  // PBRT_SIM2REAL_SPECTRAL_RANGE_H
+diff --git a/src/pbrt/util/spectrum.h b/src/pbrt/util/spectrum.h
+index c8cf505..60d2e1c 100644
+--- a/src/pbrt/util/spectrum.h
++++ b/src/pbrt/util/spectrum.h
+@@ -28,12 +28,18 @@
+ #include <string>
+ #include <vector>
+ 
++#ifdef PBRT_NIR_1000
++#include <pbrt/sim2real/spectral_range.h>  // sim2real: 395-1005 nm, 61 bands
++#endif
++
+ namespace pbrt {
+ 
+ // Spectrum Constants
++#ifndef PBRT_NIR_1000  // sim2real: else from sim2real/spectral_range.h
+ constexpr Float Lambda_min = 395, Lambda_max = 705;// 720 for 16 samples
+ 
+ static constexpr int NSpectrumSamples = 31;
++#endif
+ 
+ static constexpr Float CIE_Y_integral = 106.856895;
+ 
+-- 
+2.56.0.windows.4
+

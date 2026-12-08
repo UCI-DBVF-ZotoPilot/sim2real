@@ -37,8 +37,9 @@ A short record of the path, so the dead ends aren't repeated.
 - **Final build:** ISET's fork (scienstanford/pbrt-v4 @ db02147, the source of ISET's GPU image) +
   b3428aa + the same rewrite applied to the fork's own `min/max({...})` calls. Toolchain: CUDA 12.9
   + MSVC 14.44 + OptiX 8.0.0, sm_120.
-  - Patch: `renderer/pbrt-win/iset-db02147_win-sm120_cuda12.9.patch`
-  - Build script: `build_win_gpu_cu129.cmd`
+  - Patch: then a single diff, `iset-db02147_win-sm120_cuda12.9.patch`; since 2026-12-08 a commit
+    series, `renderer/pbrt-win/patches/` (see `renderer/pbrt-win/README.md`)
+  - Build script: `build_win_gpu_cu129.cmd` (now in the tree's `sim2real/` folder)
   - Tree: `%USERPROFILE%\projects\pbrt-v4-cu129` (now a standalone repo).
 - **Check:** GPU output matches CPU on test scenes.
 - **Speed** (1280x800):

@@ -1,31 +1,38 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index ab5bb8e..830ad96 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -529,6 +529,7 @@ set (PBRT_SOURCE
-   src/pbrt/bxdfs.cpp
-   src/pbrt/cameras.cpp
-   src/pbrt/film.cpp
-+  src/pbrt/film_basis.cpp
-   src/pbrt/filters.cpp
-   src/pbrt/interaction.cpp
-   src/pbrt/lights.cpp
+From eed86232c3eefcf90c342441ce39a3a2f8f90efd Mon Sep 17 00:00:00 2001
+From: k-badz <101342783+k-badz@users.noreply.github.com>
+Date: Sun, 7 Jun 2026 23:09:36 +0200
+Subject: [PATCH 1/7] Work around recent-MSVC device miscompile causing black
+ GPU image
+
+std::min/max's std::initializer_list overload miscompiles in device code when
+built with recent MSVC build tools: the call returns garbage, which becomes NaNs
+in the interval math and a bad pointer in RGBFilm::AddSample, effectively creating
+black image result. The CPU path with the same code is fine; the known workaround
+before was to downgrade MSVC (mmp/pbrt-v4#495). Use nested binary std::min/std::max instead.
+
+Also move RGBToSpectrumTable::res to namespace scope; the same toolchain won't
+take a class member as an array bound in a member type-alias.
+
+Also.. change std::copysign to pstd:: variant as the std one emits wrong device code.
+
+(cherry picked from commit b3428aad1b28a41a81f79167385c08d81a79230a)
+---
+ src/pbrt/film.cpp          | 10 +++++-----
+ src/pbrt/film.h            |  4 ++--
+ src/pbrt/lights.cpp        |  5 +++--
+ src/pbrt/shapes.cpp        |  2 +-
+ src/pbrt/util/color.h      |  9 +++++++--
+ src/pbrt/util/math.h       | 37 +++++++++++++++++++++----------------
+ src/pbrt/util/mipmap.cpp   |  4 ++--
+ src/pbrt/util/spectrum.cpp |  8 ++++----
+ src/pbrt/util/vecmath.h    | 10 +++++-----
+ 9 files changed, 50 insertions(+), 39 deletions(-)
+
 diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
-index fb6ac16..b25f549 100644
+index fb6ac16..102b976 100644
 --- a/src/pbrt/film.cpp
 +++ b/src/pbrt/film.cpp
-@@ -32,6 +32,10 @@
- #include <vector>
- #include <Eigen/Dense>
- 
-+namespace pbrt {
-+Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis);  // film_basis.cpp
-+}
-+
- 
- using namespace std;
- 
-@@ -511,7 +515,7 @@ void RGBFilm::AddSplat(Point2f p, SampledSpectrum L, const SampledWavelengths &l
+@@ -511,7 +511,7 @@ void RGBFilm::AddSplat(Point2f p, SampledSpectrum L, const SampledWavelengths &l
      RGB rgb = sensor->ToSensorRGB(L, lambda);
  
      // Optionally clamp sensor RGB value
@@ -34,7 +41,7 @@ index fb6ac16..b25f549 100644
      if (m > maxComponentValue)
          rgb *= maxComponentValue / m;
  
-@@ -549,7 +553,7 @@ Image RGBFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+@@ -549,7 +549,7 @@ Image RGBFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
      ParallelFor2D(pixelBounds, [&](Point2i p) {
          RGB rgb = GetPixelRGB(p, splatScale);
  
@@ -43,7 +50,7 @@ index fb6ac16..b25f549 100644
              if (rgb.r > 65504)
                  rgb.r = 65504;
              if (rgb.g > 65504)
-@@ -598,7 +602,7 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
+@@ -598,7 +598,7 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
                              const SampledWavelengths &lambda,
                              const VisibleSurface *visibleSurface, Float weight) {
      RGB rgb = sensor->ToSensorRGB(L, lambda);
@@ -52,7 +59,7 @@ index fb6ac16..b25f549 100644
      if (m > maxComponentValue)
          rgb *= maxComponentValue / m;
  
-@@ -703,7 +707,7 @@ void GBufferFilm::AddSplat(Point2f p, SampledSpectrum v,
+@@ -703,7 +703,7 @@ void GBufferFilm::AddSplat(Point2f p, SampledSpectrum v,
      // NOTE: same code as RGBFilm::AddSplat()...
      CHECK(!v.HasNaNs());
      RGB rgb = sensor->ToSensorRGB(v, lambda);
@@ -61,23 +68,7 @@ index fb6ac16..b25f549 100644
      if (m > maxComponentValue)
          rgb *= maxComponentValue / m;
  
-@@ -993,13 +997,8 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
-     });
-     // if writeSpectralBasis is enabled, coefficients file needs to written out seperately
-     if (writeBasis) {
--        Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
--        Eigen::MatrixXf basis = svd.matrixV();
--        Eigen::MatrixXf new_basis(basis.rows(), nbasis);
--
--        for (int i = 0; i < nbasis; ++i) {
--            new_basis.col(i) = basis.col(i);
--        }
-+        // SVD lives in film_basis.cpp (host compiler): nvcc on Windows rejects Eigen's BDCSVD template
-+        Eigen::MatrixXf new_basis = SpectralBasisTopN(spectralData, nbasis);
- 
- 
-         Eigen::MatrixXf coef = spectralData * new_basis;
-@@ -1177,7 +1176,7 @@ void SpectralFilm::AddSplat(Point2f p, SampledSpectrum L,
+@@ -1177,7 +1177,7 @@ void SpectralFilm::AddSplat(Point2f p, SampledSpectrum L,
      RGB rgb = sensor->ToSensorRGB(L, lambda);
  
      // Optionally clamp sensor RGB value
@@ -108,25 +99,6 @@ index 04d3915..f3edb17 100644
          if (m > maxComponentValue)
              rgb *= maxComponentValue / m;
  
-diff --git a/src/pbrt/film_basis.cpp b/src/pbrt/film_basis.cpp
-new file mode 100644
-index 0000000..6e793e4
---- /dev/null
-+++ b/src/pbrt/film_basis.cpp
-@@ -0,0 +1,13 @@
-+// film_basis.cpp - host-only SVD for the spectral-basis film output (scienstanford fork feature).
-+// Split out of film.cpp because film.cpp is compiled by nvcc in GPU builds, and nvcc 13 rejects
-+// Eigen's BDCSVD template. This file is compiled by the host C++ compiler only.
-+#include <Eigen/Dense>
-+
-+namespace pbrt {
-+
-+Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis) {
-+    Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
-+    return svd.matrixV().leftCols(nbasis);
-+}
-+
-+}  // namespace pbrt
 diff --git a/src/pbrt/lights.cpp b/src/pbrt/lights.cpp
 index eb4b5b7..913a6ce 100644
 --- a/src/pbrt/lights.cpp
@@ -182,7 +154,7 @@ index c045369..bf51abc 100644
      // RGBToSpectrumTable Public Methods
      RGBToSpectrumTable(const float *zNodes, const CoefficientArray *coeffs)
 diff --git a/src/pbrt/util/math.h b/src/pbrt/util/math.h
-index 3574318..5ae3eac 100644
+index 3574318..fecfb47 100644
 --- a/src/pbrt/util/math.h
 +++ b/src/pbrt/util/math.h
 @@ -886,8 +886,11 @@ class Interval {
@@ -191,7 +163,7 @@ index 3574318..5ae3eac 100644
                         MulRoundUp(low, i.high), MulRoundUp(high, i.high)};
 -        return {std::min({lp[0], lp[1], lp[2], lp[3]}),
 -                std::max({hp[0], hp[1], hp[2], hp[3]})};
-+        // std::min/max's initializer_list overload (...) miscompiles
++        // std::min/max's initializer_list overload (std::min({...})) miscompiles
 +        // in device code on recent MSVC build tools causing black GPU
 +        // image; Use binary min/max. See mmp/pbrt-v4#495.
 +        return {std::min(std::min(lp[0], lp[1]), std::min(lp[2], lp[3])),
@@ -349,16 +321,6 @@ index 0061cae..929dd71 100644
  
      PBRT_CPU_GPU
      static uint16_t Encode(Float f) {
-diff --git a/src/pbrt/util/vecmath_test.cpp b/src/pbrt/util/vecmath_test.cpp
-index 4569c6e..58c8778 100644
---- a/src/pbrt/util/vecmath_test.cpp
-+++ b/src/pbrt/util/vecmath_test.cpp
-@@ -552,7 +552,7 @@ TEST(SphericalTriangleArea, RandomSampling) {
- 
-         Vector3f axis = Normalize(a + b + c);
-         Frame frame = Frame::FromZ(axis);
--        Float cosTheta = std::min({Dot(a, axis), Dot(b, axis), Dot(c, axis)});
-+        Float cosTheta = std::min(Dot(a, axis), std::min(Dot(b, axis), Dot(c, axis)));
- 
-         Float area = SphericalTriangleArea(a, b, c);
-         bool sampleSphere = area > Pi;
+-- 
+2.56.0.windows.4
+

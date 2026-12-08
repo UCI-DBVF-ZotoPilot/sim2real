@@ -1,0 +1,276 @@
+From 3f3d2cf25c8ec2ff0f818f5e5866c4e4899fb622 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:24:29 -0800
+Subject: [PATCH 5/7] sim2real: g-buffer film pixels in plain device memory for
+ GPU renders
+
+pbrt's GPU path allocates the film with CUDA managed memory. On Windows (WDDM) managed
+memory has no prefetch or on-demand migration, so constructing the 61-band film on the
+host and reading it back pixel by pixel took ~13 s per 1344x840 frame.
+
+For non-interactive GPU renders (no viewer, no display server) GBufferFilm now keeps its
+pixels in cudaMalloc'd memory zeroed with cudaMemset; all-zero bytes equal the
+value-initialised Pixel the allocator path constructs. GetImage copies the buffer to the
+host once and reads that copy. The CUDA calls are in src/pbrt/sim2real/device_film.cpp;
+CPU renders and the GUI keep the original allocation (same row-major layout as Array2D).
+
+Measured on the grass scene: pbrt 64.5 s -> 46.1 s (film 5.9 -> 0.002 s, BVH/IAS build
+9.1 -> 2.5 s, read-back 6.3 -> 0.9 s); images equal to the old build within its
+run-to-run noise over all 67 channels.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                    |  4 ++-
+ src/pbrt/film.cpp                 | 31 ++++++++++++++---
+ src/pbrt/film.h                   | 16 +++++++--
+ src/pbrt/sim2real/device_film.cpp | 56 +++++++++++++++++++++++++++++++
+ src/pbrt/sim2real/device_film.h   | 32 ++++++++++++++++++
+ 5 files changed, 130 insertions(+), 9 deletions(-)
+ create mode 100644 src/pbrt/sim2real/device_film.cpp
+ create mode 100644 src/pbrt/sim2real/device_film.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fedf73f..6c6f944 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -530,7 +530,8 @@ set (PBRT_SOURCE
+   src/pbrt/cameras.cpp
+   src/pbrt/film.cpp
+   src/pbrt/filters.cpp
+-  # sim2real additions (src/pbrt/sim2real/README.md); host compiler only
++  # sim2real additions (src/pbrt/sim2real/README.md)
++  src/pbrt/sim2real/device_film.cpp
+   src/pbrt/sim2real/queue_cap.cpp
+   src/pbrt/sim2real/spectral_basis.cpp
+   src/pbrt/interaction.cpp
+@@ -719,6 +720,7 @@ if (PBRT_CUDA_ENABLED)
+    src/pbrt/bxdfs.cpp
+    src/pbrt/cameras.cpp
+    src/pbrt/film.cpp
++   src/pbrt/sim2real/device_film.cpp
+    src/pbrt/filters.cpp
+ #   src/pbrt/genscene.cpp
+    src/pbrt/interaction.cpp
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index e03d14b..f776b6f 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -31,6 +31,7 @@
+ #include <iostream>
+ #include <vector>
+ #include <Eigen/Dense>
++#include <pbrt/sim2real/device_film.h>  // sim2real: g-buffer pixels in device memory
+ #include <pbrt/sim2real/spectral_basis.h>  // sim2real: host-only SVD (nvcc rejects BDCSVD)
+ 
+ 
+@@ -603,7 +604,7 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
+     if (m > maxComponentValue)
+         rgb *= maxComponentValue / m;
+ 
+-    Pixel &p = pixels[pFilm];
++    Pixel &p = PixelAt(pFilm);  // sim2real: device film
+     if (visibleSurface && *visibleSurface) {
+         p.gBufferWeightSum += weight;
+ 
+@@ -677,7 +678,6 @@ GBufferFilm::GBufferFilm(FilmBaseParameters p, const AnimatedTransform &outputFr
+     : FilmBase(p),
+       outputFromRender(outputFromRender),
+       applyInverse(applyInverse),
+-      pixels(pixelBounds, alloc),
+       colorSpace(colorSpace),
+       maxComponentValue(maxComponentValue),
+       writeFP16(writeFP16),
+@@ -695,7 +695,19 @@ GBufferFilm::GBufferFilm(FilmBaseParameters p, const AnimatedTransform &outputFr
+       writeRelativeVariance(writeRelativeVariance),
+       filterIntegral(filter.Integral()) {
+     CHECK(!pixelBounds.IsEmpty());
+-    filmPixelMemory += pixelBounds.Area() * sizeof(Pixel);
++    // sim2real: device film. All-zero bytes equal a value-initialised Pixel (zero sums,
++    // AtomicDouble 0, LSplat nullptr), which is what the allocator path constructs.
++    size_t nPixels = size_t(pixelBounds.Area());
++    if (sim2real::UseDeviceFilm()) {
++        pixelData = static_cast<Pixel *>(
++            sim2real::AllocZeroedDeviceFilm(nPixels * sizeof(Pixel)));
++        pixelsOnDevice = true;
++    } else {
++        pixelData = alloc.allocate_object<Pixel>(nPixels);
++        for (size_t i = 0; i < nPixels; ++i)
++            alloc.construct(pixelData + i);
++    }
++    filmPixelMemory += nPixels * sizeof(Pixel);
+     outputRGBFromSensorRGB = colorSpace->RGBFromXYZ * sensor->XYZFromSensorRGB;
+ }
+ 
+@@ -722,7 +734,7 @@ void GBufferFilm::AddSplat(Point2f p, SampledSpectrum v,
+     for (Point2i pi : splatBounds) {
+         Float wt = filter.Evaluate(Point2f(p - pi - Vector2f(0.5, 0.5)));
+         if (wt != 0) {
+-            Pixel &pixel = pixels[pi];
++            Pixel &pixel = PixelAt(pi);  // sim2real: device film
+             for (int i = 0; i < 3; ++i)
+                 pixel.rgbSplat[i].Add(wt * rgb[i]);
+ 
+@@ -837,9 +849,18 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     // float spectralData[num_x * num_y][NSpectrumSamples];
+     Eigen::MatrixXf spectralData(num_x * num_y, NSpectrumSamples);
+ 
++    // sim2real: a device film comes back to the host in one copy; read that copy.
++    const Pixel *pixelSrc = pixelData;
++    std::unique_ptr<unsigned char[]> hostPixels;
++    if (pixelsOnDevice) {
++        hostPixels = sim2real::CopyDeviceFilmToHost(
++            pixelData, size_t(pixelBounds.Area()) * sizeof(Pixel));
++        pixelSrc = reinterpret_cast<const Pixel *>(hostPixels.get());
++    }
++
+     std::atomic<int> nClamped{0};
+     ParallelFor2D(pixelBounds, [&](Point2i p) {
+-        Pixel &pixel = pixels[p];
++        const Pixel &pixel = pixelSrc[PixelIndex(p)];
+         RGB rgb(pixel.rgbSum[0], pixel.rgbSum[1], pixel.rgbSum[2]);
+         RGB albedoRgb(pixel.rgbAlbedoSum[0], pixel.rgbAlbedoSum[1],
+                       pixel.rgbAlbedoSum[2]);
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index d27029f..43a7bf9 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -355,7 +355,7 @@ class GBufferFilm : public FilmBase {
+ 
+     PBRT_CPU_GPU
+     RGB GetPixelRGB(Point2i p, Float splatScale = 1) const {
+-        const Pixel &pixel = pixels[p];
++        const Pixel &pixel = PixelAt(p);  // sim2real: device film
+         RGB rgb(pixel.rgbSum[0], pixel.rgbSum[1], pixel.rgbSum[2]);
+ 
+         // Normalize pixel with weight sum
+@@ -377,7 +377,7 @@ class GBufferFilm : public FilmBase {
+ 
+     std::string ToString() const;
+     // spectralFilm also resets more properties here, need to check whether we need later. --Zhenyi
+-    PBRT_CPU_GPU void ResetPixel(Point2i p) { std::memset(&pixels[p], 0, sizeof(Pixel)); }
++    PBRT_CPU_GPU void ResetPixel(Point2i p) { std::memset(&PixelAt(p), 0, sizeof(Pixel)); }  // sim2real
+ 
+   private:
+    // Copied from spectralFilm, hard coded nBuckets, lambdaMin and lambdaMax --
+@@ -410,7 +410,17 @@ class GBufferFilm : public FilmBase {
+     // GBufferFilm Private Members
+     AnimatedTransform outputFromRender;
+     bool applyInverse;
+-    Array2D<Pixel> pixels;
++    // sim2real: pixel storage (src/pbrt/sim2real/device_film.h). Plain device memory for
++    // non-interactive GPU renders, else the allocator as before; Array2D's row-major layout.
++    PBRT_CPU_GPU size_t PixelIndex(Point2i p) const {
++        DCHECK(InsideExclusive(p, pixelBounds));
++        return size_t(p.x - pixelBounds.pMin.x) +
++               size_t(pixelBounds.pMax.x - pixelBounds.pMin.x) *
++                   size_t(p.y - pixelBounds.pMin.y);
++    }
++    PBRT_CPU_GPU Pixel &PixelAt(Point2i p) const { return pixelData[PixelIndex(p)]; }
++    Pixel *pixelData = nullptr;
++    bool pixelsOnDevice = false;
+     const RGBColorSpace *colorSpace;
+     Float maxComponentValue;
+     bool writeFP16;
+diff --git a/src/pbrt/sim2real/device_film.cpp b/src/pbrt/sim2real/device_film.cpp
+new file mode 100644
+index 0000000..632ef4b
+--- /dev/null
++++ b/src/pbrt/sim2real/device_film.cpp
+@@ -0,0 +1,56 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++
++#include <pbrt/sim2real/device_film.h>
++
++#include <pbrt/options.h>
++#include <pbrt/util/error.h>
++#include <pbrt/util/log.h>
++
++#ifdef PBRT_BUILD_GPU_RENDERER
++#include <cuda_runtime_api.h>
++#endif
++
++namespace pbrt {
++namespace sim2real {
++
++bool UseDeviceFilm() {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    return Options->useGPU && !Options->interactive && Options->displayServer.empty();
++#else
++    return false;
++#endif
++}
++
++void *AllocZeroedDeviceFilm(size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    void *ptr = nullptr;
++    if (cudaMalloc(&ptr, nBytes) != cudaSuccess)
++        LOG_FATAL("sim2real device film: cudaMalloc of %d bytes failed: %s", nBytes,
++                  cudaGetErrorString(cudaGetLastError()));
++    if (cudaMemset(ptr, 0, nBytes) != cudaSuccess)
++        LOG_FATAL("sim2real device film: cudaMemset failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++    return ptr;
++#else
++    LOG_FATAL("sim2real device film: not a GPU build");
++    return nullptr;
++#endif
++}
++
++std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
++                                                      size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    std::unique_ptr<unsigned char[]> host(new unsigned char[nBytes]);
++    if (cudaDeviceSynchronize() != cudaSuccess ||
++        cudaMemcpy(host.get(), devicePtr, nBytes, cudaMemcpyDeviceToHost) != cudaSuccess)
++        LOG_FATAL("sim2real device film: read-back failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++    return host;
++#else
++    LOG_FATAL("sim2real device film: not a GPU build");
++    return nullptr;
++#endif
++}
++
++}  // namespace sim2real
++}  // namespace pbrt
+diff --git a/src/pbrt/sim2real/device_film.h b/src/pbrt/sim2real/device_film.h
+new file mode 100644
+index 0000000..112aae6
+--- /dev/null
++++ b/src/pbrt/sim2real/device_film.h
+@@ -0,0 +1,32 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++//
++// Film pixel storage in plain CUDA device memory. pbrt's GPU path allocates the film
++// with CUDA managed memory; on Windows (WDDM) managed memory has no prefetch or
++// on-demand migration, so constructing the film on the host and reading it back pixel
++// by pixel took ~13 s per 1344x840 61-band frame.
++
++#ifndef PBRT_SIM2REAL_DEVICE_FILM_H
++#define PBRT_SIM2REAL_DEVICE_FILM_H
++
++#include <cstddef>
++#include <memory>
++
++namespace pbrt {
++namespace sim2real {
++
++// True when film pixels may live in device memory: a GPU render with no host-side
++// pixel access during rendering (no interactive viewer, no display server).
++bool UseDeviceFilm();
++
++// cudaMalloc + cudaMemset(0) of nBytes. All-zero bytes must be a valid initial pixel.
++// Fatal error on failure. Only call when UseDeviceFilm() is true.
++void *AllocZeroedDeviceFilm(size_t nBytes);
++
++// Waits for the GPU, then copies nBytes of device film into a new host buffer.
++std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
++                                                      size_t nBytes);
++
++}  // namespace sim2real
++}  // namespace pbrt
++
++#endif  // PBRT_SIM2REAL_DEVICE_FILM_H
+-- 
+2.56.0.windows.4
+

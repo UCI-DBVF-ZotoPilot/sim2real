@@ -1,0 +1,126 @@
+From 2049e42d194d96ba191a0b5e7a7f338846bcc9f7 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:23:42 -0800
+Subject: [PATCH 4/7] sim2real: PBRT_MAX_SAMPLES caps the wavefront queue size
+
+Queue memory grows with the number of spectral samples; at pbrt's default of 1M samples
+the 61-band build needs ~14 GB of GPU memory. src/pbrt/sim2real/queue_cap.cpp reads
+PBRT_MAX_SAMPLES (>= 65536; default unchanged when unset) and prints one
+"[sim2real] wavefront: ..." line with the resulting passes and queue size, which the
+sim2real render wrapper logs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                    |  1 +
+ src/pbrt/sim2real/queue_cap.cpp   | 26 ++++++++++++++++++++++++++
+ src/pbrt/sim2real/queue_cap.h     | 23 +++++++++++++++++++++++
+ src/pbrt/wavefront/integrator.cpp |  5 ++++-
+ 4 files changed, 54 insertions(+), 1 deletion(-)
+ create mode 100644 src/pbrt/sim2real/queue_cap.cpp
+ create mode 100644 src/pbrt/sim2real/queue_cap.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 57f5ba9..fedf73f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,6 +531,7 @@ set (PBRT_SOURCE
+   src/pbrt/film.cpp
+   src/pbrt/filters.cpp
+   # sim2real additions (src/pbrt/sim2real/README.md); host compiler only
++  src/pbrt/sim2real/queue_cap.cpp
+   src/pbrt/sim2real/spectral_basis.cpp
+   src/pbrt/interaction.cpp
+   src/pbrt/lights.cpp
+diff --git a/src/pbrt/sim2real/queue_cap.cpp b/src/pbrt/sim2real/queue_cap.cpp
+new file mode 100644
+index 0000000..120504c
+--- /dev/null
++++ b/src/pbrt/sim2real/queue_cap.cpp
+@@ -0,0 +1,26 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++
++#include <pbrt/sim2real/queue_cap.h>
++
++#include <pbrt/util/print.h>
++
++#include <cstdlib>
++
++namespace pbrt {
++namespace sim2real {
++
++int WavefrontMaxSamples(int upstreamDefault) {
++    if (const char *ms = getenv("PBRT_MAX_SAMPLES"); ms && atoi(ms) >= 65536)
++        return atoi(ms);
++    return upstreamDefault;
++}
++
++void ReportWavefrontPlan(int nPasses, int scanlinesPerPass, int maxQueueSize,
++                         int nSpectrumSamples) {
++    Printf("[sim2real] wavefront: %d passes x %d scanlines, %d queue slots, %d spectral "
++           "samples\n",
++           nPasses, scanlinesPerPass, maxQueueSize, nSpectrumSamples);
++}
++
++}  // namespace sim2real
++}  // namespace pbrt
+diff --git a/src/pbrt/sim2real/queue_cap.h b/src/pbrt/sim2real/queue_cap.h
+new file mode 100644
+index 0000000..649fd2a
+--- /dev/null
++++ b/src/pbrt/sim2real/queue_cap.h
+@@ -0,0 +1,23 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++//
++// Wavefront queue cap. pbrt sizes its GPU work queues at 1M samples; queue memory grows
++// with the number of spectral samples, and the 61-band NIR build needs ~14 GB at the
++// default. PBRT_MAX_SAMPLES (environment, >= 65536) lowers the cap.
++
++#ifndef PBRT_SIM2REAL_QUEUE_CAP_H
++#define PBRT_SIM2REAL_QUEUE_CAP_H
++
++namespace pbrt {
++namespace sim2real {
++
++// upstreamDefault unless PBRT_MAX_SAMPLES is set to a value >= 65536.
++int WavefrontMaxSamples(int upstreamDefault);
++
++// One "[sim2real] wavefront: ..." line on stdout; sim2real's renderLocal parses it.
++void ReportWavefrontPlan(int nPasses, int scanlinesPerPass, int maxQueueSize,
++                         int nSpectrumSamples);
++
++}  // namespace sim2real
++}  // namespace pbrt
++
++#endif  // PBRT_SIM2REAL_QUEUE_CAP_H
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 385c0fc..aaaa13a 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -3,6 +3,7 @@
+ // SPDX: Apache-2.0
+ 
+ #include <pbrt/wavefront/integrator.h>
++#include <pbrt/sim2real/queue_cap.h>  // sim2real: PBRT_MAX_SAMPLES
+ 
+ #include <pbrt/base/medium.h>
+ #include <pbrt/cameras.h>
+@@ -227,13 +228,15 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     // Compute number of scanlines to render per pass
+     Vector2i resolution = film.PixelBounds().Diagonal();
+     // TODO: make this configurable. Base it on the amount of GPU memory?
+-    int maxSamples = 1024 * 1024;
++    int maxSamples = sim2real::WavefrontMaxSamples(1024 * 1024);  // sim2real: queue cap
+     scanlinesPerPass = std::max(1, maxSamples / resolution.x);
+     int nPasses = (resolution.y + scanlinesPerPass - 1) / scanlinesPerPass;
+     scanlinesPerPass = (resolution.y + nPasses - 1) / nPasses;
+     maxQueueSize = resolution.x * scanlinesPerPass;
+     LOG_VERBOSE("Will render in %d passes %d scanlines per pass\n", nPasses,
+                 scanlinesPerPass);
++    sim2real::ReportWavefrontPlan(nPasses, scanlinesPerPass, maxQueueSize,
++                                  NSpectrumSamples);  // sim2real
+ 
+     pixelSampleState = SOA<PixelSampleState>(maxQueueSize, alloc);
+ 
+-- 
+2.56.0.windows.4
+

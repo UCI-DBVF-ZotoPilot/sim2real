@@ -1,0 +1,41 @@
+From 77d21e6ce7c0b37dc46bc72f31a51159eacaecca Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 03:24:41 -0800
+Subject: [PATCH 6/7] sim2real: CUDA register cap as a cache option
+ (PBRT_CUDA_MAXRREGCOUNT)
+
+Default 128, as upstream. The 61-band kernels carry 244-byte spectra and spill to local
+memory (12-15 KB stack per thread in the material kernels); with 255 the grass frame's
+pbrt time drops 46.1 -> 40.2 s (DiffuseTransmission 17.0 -> 14.0 s, film update 2.3 ->
+1.9 s), images equal within run-to-run noise. The NIR build script sets 255.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6c6f944..09a08bf 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -230,12 +230,16 @@ of CUDA installed, please update your PATH.")
+         # Willie hears yeh..
+         string (APPEND CMAKE_CUDA_FLAGS " -Xnvlink -suppress-stack-size-warning")
+ 
++        # sim2real: register cap for CUDA kernels, a cache option (upstream value 128). The
++        # 61-band NIR build spills spectral data to local memory; 255 is ~13% faster per
++        # frame there (src/pbrt/sim2real/README.md).
++        set (PBRT_CUDA_MAXRREGCOUNT 128 CACHE STRING "nvcc -maxrregcount for CUDA kernels")
+         target_compile_options (
+             cuda_build_configuration
+             INTERFACE
+                 "$<$<COMPILE_LANGUAGE:CUDA>:--std=c++17;--use_fast_math;--expt-relaxed-constexpr;--extended-lambda;--forward-unknown-to-host-compiler>"
+                 # The "$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>" part is to not add debugging symbols when generating PTX files for OptiX; see https://github.com/mmp/pbrt-v4/issues/69#issuecomment-715499748.
+-                "$<$<COMPILE_LANGUAGE:CUDA>:$<IF:$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>>,-G;-g,-lineinfo;-maxrregcount;128>>"
++                "$<$<COMPILE_LANGUAGE:CUDA>:$<IF:$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:$<TARGET_PROPERTY:CUDA_PTX_COMPILATION>>>>,-G;-g,-lineinfo;-maxrregcount;${PBRT_CUDA_MAXRREGCOUNT}>>"
+         )
+ 
+         if (PBRT_GPU_SHADER_MODEL STREQUAL "")
+-- 
+2.56.0.windows.4
+
