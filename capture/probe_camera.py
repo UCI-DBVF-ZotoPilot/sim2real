@@ -10,7 +10,7 @@ What it records:
 Note: the camera applies sharpening (SHARPNESS, default 3) and a gamma curve before we see the
 image. The twin must either model them or switch them off for measurements.
 
-usage: probe_camera.py [--index 1] [--name "Arducam OV9281 USB Camera"] [--out ..\\camera_profile\\b0332_probe.json]
+usage: probe_camera.py [--index 1] [--name "Arducam OV9281 USB Camera"] [--out ..\\assets\\camera\\mjpeg\\b0332_probe.json]
 """
 import argparse
 import json
@@ -25,7 +25,7 @@ ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("--index", type=int, default=1, help="OpenCV DirectShow index")
 ap.add_argument("--name", default="Arducam OV9281 USB Camera", help="DirectShow device name (for MJPEG via FFmpeg)")
 ap.add_argument("--frames", type=int, default=600, help="MJPEG frames to inspect")
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "camera_profile" / "b0332_probe.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent.parent / "assets" / "camera" / "mjpeg" / "b0332_probe.json")
 args = ap.parse_args()
 profile = {"device": args.name, "opencv": cv2.__version__, "date": time.strftime("%Y-%m-%d %H:%M")}
 

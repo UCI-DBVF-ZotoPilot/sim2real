@@ -18,7 +18,7 @@ paint = getenv('RINGS'); if isempty(paint), paint = '0.055:0.075,0.095:0.125'; e
 floorPaint = getenv('FLOOR'); if isempty(floorPaint), floorPaint = 'none'; end           % --floor (hole floor)
 outName = getenv('GRASS_OUT'); if isempty(outName), outName = sceneName; end            % renders/<outName>
 at = [30.48 0]; lift = 0.03; zTop = 0.405 + lift;
-cal = jsondecode(fileread(fullfile(here, '..', 'calibration', 'results', 'combined', 'intrinsics.json')));
+cal = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'calibration', 'combined', 'intrinsics.json')));
 fx = cal.camera_matrix(1, 1);
 W = 1280; H = 800;
 % order (user 2026-12-07): 30 ft first, then higher, then work down

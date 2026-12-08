@@ -24,6 +24,6 @@
  "payload_into_field/textures/payload_rings.png": "7166ac91c2ec8a17635680f9b196805f871948cc5f393dc47df78e2459698ae5",
  "write_pbrt_scene/payload_scene.pbrt": "41651159ed3304f6c7ebf8122bd7ca2901c6a4d4da4f9d523cef955e85ab9890",
  "write_pbrt_scene/payload_scene_world.pbrt": "aadc982fa84caad341c477d7522ab7ba4adcabe83f0ced3407fe77a256a119b2",
- "write_pbrt_scene/scene_meta.json": "0c28beb478889f8678c3ee5fdbe389c3d027bba957cdbab009f03d3ca927092a",
+ "write_pbrt_scene/scene_meta.json": "8d8ae687874fe2a568a997c023e8dd95eca1279ee3add56a347b56ba6c9bf077",
  "write_pbrt_scene/textures/rings.png": "01163b80400d49b37d11459fbbcc2fd74ef7056a91cfef2c30cfcccffce5999b"
 }

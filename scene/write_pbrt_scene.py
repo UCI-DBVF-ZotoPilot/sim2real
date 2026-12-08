@@ -29,8 +29,8 @@ from pathlib import Path
 
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 here = Path(__file__).resolve().parent
-ap.add_argument("--payload", type=Path, default=here / "payload", help="folder from step_to_mesh.py")
-ap.add_argument("--intrinsics", type=Path, default=here.parent / "calibration" / "results" / "combined" / "intrinsics.json")
+ap.add_argument("--payload", type=Path, default=here.parent / "assets" / "payload" / "meshes", help="folder from step_to_mesh.py")
+ap.add_argument("--intrinsics", type=Path, default=here.parent / "assets" / "camera" / "calibration" / "combined" / "intrinsics.json")
 ap.add_argument("--height-m", type=float, default=9.144, help="camera height above the ground (30 ft = 9.144 m)")
 ap.add_argument("--offset-m", type=float, nargs=2, default=(0.0, 0.0), help="payload offset on the ground (x, y)")
 ap.add_argument("--yaw-deg", type=float, default=0.0, help="payload rotation about the vertical")
@@ -39,6 +39,13 @@ ap.add_argument("--out", type=Path, default=here / "payload_scene")
 ap.add_argument("--rings", default="0.055:0.075,0.095:0.125",
                 help="white bands r0:r1 (plan-view metres), comma-separated; 'none' = plain black funnel")
 args = ap.parse_args()
+
+
+def rel(p):
+    """Path relative to the sim2real folder when inside it (no machine paths in written metadata)."""
+    p = Path(p).resolve()
+    return p.relative_to(here.parent).as_posix() if p.is_relative_to(here.parent) else str(p)
+
 
 cal = json.loads(args.intrinsics.read_text())
 w, h = cal["image_size"]
@@ -135,7 +142,7 @@ k = lines.index('WorldBegin') + 1
 (args.out / f"{name}.pbrt").write_text("\n".join(lines[:k] + [f'Include "{name}_world.pbrt"', '']))
 (args.out / "scene_meta.json").write_text(json.dumps(dict(
     height_m=args.height_m, offset_m=list(args.offset_m), yaw_deg=args.yaw_deg, fov_short_deg=fov_short,
-    resolution=[w, h], intrinsics=str(args.intrinsics), materials=MATERIALS, ring_bands_m=bands,
+    resolution=[w, h], intrinsics=rel(args.intrinsics), materials=MATERIALS, ring_bands_m=bands,
     part_materials={p["name"]: material_for(p["name"]) for p in manifest["parts"]}), indent=2))
 print(f"wrote {args.out / (name + '.pbrt')}: {len(manifest['parts'])} parts, fov {fov_short:.3f} deg, "
       f"camera {args.height_m} m, {w}x{h}")

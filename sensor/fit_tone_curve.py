@@ -12,7 +12,7 @@ Units of s: centre-block signal at the shortest exposure = 1.
 Then photon transfer through f: sigma_z = f'(s) sigma_s  =>  var_s = (sigma_z / f'(s))^2 =
 s / k + r^2, with k = s-units -> electrons per s-unit is 1/slope.
 Cross-check: the same f must linearise the other gains with ONE gain factor across exposures.
-Writes sensor/results/tone_curve.json and tone_curve.png.
+Writes assets/camera/sensor/tone_curve.json and tone_curve.png.
 """
 import argparse
 import json
@@ -26,7 +26,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("capture", type=Path)
 ap.add_argument("--gain", type=int, default=0)
 ap.add_argument("--block", type=int, default=40)
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "tone_curve.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "tone_curve.json")
 a = ap.parse_args()
 meta = json.loads((a.capture / "meta.json").read_text())
 dark = json.loads((a.out.parent / "dark.json").read_text())["per_gain"]

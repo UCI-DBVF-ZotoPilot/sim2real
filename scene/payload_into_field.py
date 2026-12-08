@@ -22,6 +22,7 @@ import numpy as np
 from PIL import Image
 
 here = Path(__file__).resolve().parent
+MESHES = here.parent / "assets" / "payload" / "meshes"
 if (here / "STOP_SWEEP").exists():   # graceful stop between renders (never kill a running pbrt)
     raise SystemExit("STOP_SWEEP present: stopping the sweep before the next render")
 ap = argparse.ArgumentParser()
@@ -43,12 +44,12 @@ a = ap.parse_args()
 src, out = here / a.field, here / a.out
 if not out.is_dir():
     shutil.copytree(src, out, ignore=shutil.ignore_patterns(f"{a.field}.pbrt", f"{a.field}.exr"))
-manifest = json.loads((here / "payload" / "manifest.json").read_text())
+manifest = json.loads((MESHES / "manifest.json").read_text())
 (out / "geometry" / "payload").mkdir(parents=True, exist_ok=True)
 for p in manifest["parts"]:
     dst = out / "geometry" / "payload" / p["file"]
     if not dst.is_file():
-        shutil.copy2(here / "payload" / p["file"], dst)
+        shutil.copy2(MESHES / p["file"], dst)
 
 def parse(spec):
     out_ = []

@@ -14,7 +14,7 @@ Measured values beat both.
 | pixel | – | 3.0 µm | 3.0 µm | OK |
 | shutter / colour | global, mono | global, mono | mono | OK |
 | IR-cut filter | none | none | none; filters = 1 over 400-1000 nm | OK (the NIR change; `sensor/test_nir_chain.m`) |
-| frame rate | MJPG 100 fps @1280x800 | sensor 120 fps | – | We measured 121 fps (`camera_profile/b0332_probe.json`). At either rate the exposure ceiling (8-10 ms) is far above the twin's AE exposures (0.1-0.9 ms). |
+| frame rate | MJPG 100 fps @1280x800 | sensor 120 fps | – | We measured 121 fps (`assets/camera/mjpeg/b0332_probe.json`). At either rate the exposure ceiling (8-10 ms) is far above the twin's AE exposures (0.1-0.9 ms). |
 | HFOV | 75° | 75° (module datasheet) | 69.96° (calibrated) | **The 75° is inconsistent with the lens's own EFL.** 2·atan(1.92 mm / 2.8 mm) = 68.9°. The calibration gives fx 914.7 px, i.e. EFL 2.744 mm (2% short of nominal), and a 69.96° HFOV. RMS 0.086 px on 262 views. Keep the measurement. |
 | f-number | – | f/2.8 | f/2.8 | was marked MOCK; now datasheet-backed |
 | ADC | – | 10-bit | 8-bit | UVC delivers 8-bit (YUY2/MJPEG luma) |

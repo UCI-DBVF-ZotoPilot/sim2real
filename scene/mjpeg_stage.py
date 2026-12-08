@@ -1,7 +1,7 @@
 """MJPEG stage of the twin: compress the sensor's 8-bit output the way the B0332 does.
 
 The camera's MJPEG stream uses one fixed set of quantization tables (measured by
-capture/probe_camera.py -> camera_profile/b0332_probe.json; about IJG quality 64, 4:2:2). The OV9281
+capture/probe_camera.py -> assets/camera/mjpeg/b0332_probe.json; about IJG quality 64, 4:2:2). The OV9281
 is monochrome, so only the luma table carries the image (chroma is flat); a single-component JPEG
 with the measured luma table reproduces the luma artefacts.
 
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def luma_table():
-    probe = json.load(open(ROOT / "camera_profile/b0332_probe.json"))
+    probe = json.load(open(ROOT / "assets/camera/mjpeg/b0332_probe.json"))
     return list(probe["mjpeg"]["quant_tables"]["0"])      # natural (row-major) order, 64 values
 
 

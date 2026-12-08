@@ -102,7 +102,7 @@ def polyline_normals(uv):
 
 
 def main():
-    cal = json.loads((ROOT / "calibration/results/combined/intrinsics.json").read_text())
+    cal = json.loads((ROOT / "assets/camera/calibration/combined/intrinsics.json").read_text())
     K = np.array(cal["camera_matrix"], float)
     dist = np.array(cal["dist_coeffs"], float).ravel()
     font = ImageFont.load_default()

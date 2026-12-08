@@ -13,7 +13,7 @@ level is f's output for the sensor pedestal), so output DN is not proportional t
    in the shot-noise regime -> conversion gain, read noise in electrons, full well = linear value
    at the gain-0 plateau / c.
 3. Gain law: linear signal at fixed exposure for each gain / gain 0.
-Writes sensor/results/response.json (+ response.png).
+Writes assets/camera/sensor/response.json (+ response.png).
 """
 import argparse
 import json
@@ -24,7 +24,7 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("capture", type=Path)
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "response.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "response.json")
 a = ap.parse_args()
 meta = json.loads((a.capture / "meta.json").read_text())
 dark = json.loads((a.out.parent / "dark.json").read_text())["per_gain"]

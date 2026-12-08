@@ -52,7 +52,7 @@ Files: `renders/paint_base/summary_before_audit.md` vs `summary.md`.
 | full well, conversion gain | **OPEN, not measurable from DN directly** | no raw format; noise through the fitted curve is not a clean shot-noise line (§4). Fold into one absolute scale from the outdoor grey card |
 | gain law | **APPROXIMATE**: ×2.3 / 3.9 / ~6 / ~10.5 at gain 25/50/75/100 (±20%) | signal through the gain-0 curve, mid-range exposures (§4); the toe disagrees |
 | QE 400-1000 nm | APPROXIMATE | relative check with 850/940 nm LEDs; no published curve |
-| DSNU / dark fixed pattern | **MEASURED** (see §3): 2.11 DN rms at gain 0 (column 1.87, row 0.80, pixel ~0.6) → 5.5 DN at gain 100; the twin adds this unit's measured map | `sensor/analyze_dark.py` on the 2026-12-06 dark sweep → `sensor/results/dark.json`, `dark_fpn.mat` |
+| DSNU / dark fixed pattern | **MEASURED** (see §3): 2.11 DN rms at gain 0 (column 1.87, row 0.80, pixel ~0.6) → 5.5 DN at gain 100; the twin adds this unit's measured map | `sensor/analyze_dark.py` on the 2026-12-06 dark sweep → `assets/camera/sensor/dark.json`, `dark_fpn.mat` |
 | PRNU | MOCK 0.5% | flats |
 | f-number 2.8 | CITED (Arducam datasheet), ±? | open |
 | PSF at 9-15 m | extrapolated from ≤ 0.8 m | slanted edge outdoors at 3/5/10 m |

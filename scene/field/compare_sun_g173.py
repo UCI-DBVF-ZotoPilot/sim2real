@@ -6,7 +6,7 @@ G173 direct-normal = the sun; (global tilt - direct * cos 37 deg) approximates t
 the 37 deg tilted receiver (a shape check only). Both are box-averaged into the twin's 10 nm bands
 (395-1005 nm), normalised at 550 nm. What matters for the B0332 (no IR-cut) is the QE-weighted
 NIR / visible signal: integral(S QE) over 700-1000 nm / over 400-700 nm.
-Data: scene/field/astm_g173/ASTMG173.csv (pvlib-python's copy of the ASTM table).
+Data: assets/spectra/astm_g173/ASTMG173.csv (pvlib-python's copy of the ASTM table).
 """
 import math
 from pathlib import Path
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 here = Path(__file__).resolve().parent
-d = np.genfromtxt(here / "astm_g173" / "ASTMG173.csv", delimiter=",", skip_header=2)
+d = np.genfromtxt(here.parents[1] / "assets" / "spectra" / "astm_g173" / "ASTMG173.csv", delimiter=",", skip_header=2)
 wl, glob, direct = d[:, 0], d[:, 2], d[:, 3]
 diffuse = np.clip(glob - direct * math.cos(math.radians(37)), 0, None)
 

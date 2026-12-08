@@ -1,9 +1,9 @@
-"""What the camera sees down the payload's funnel hole: ray-cast the STEP-derived meshes (payload/*.ply).
+"""What the camera sees down the payload's funnel hole: ray-cast the STEP-derived meshes (assets/payload/meshes/*.ply).
 
     .venv/Scripts/python.exe scene/hole_visibility.py [--offnadir 0,10,20,30,37] [--res 0.001]
 
 For each off-nadir angle, parallel rays (camera far away vs the 30 cm payload) are cast down at that tilt
-over a plan-view grid. Each first hit is recorded as (part, x, y, z). Outputs go to scene/payload/visibility/:
+over a plan-view grid. Each first hit is recorded as (part, x, y, z). Outputs go to docs/results/hole_visibility/:
   hitmap_<deg>.png  top-down image of the first-hit part (colour) shaded by height, 32 cm window
   profile.json      at nadir, the radial profile of visible surfaces (part and z per radius bin); for each
                     angle, which plan radii of each inner surface remain visible all the way around
@@ -17,21 +17,22 @@ import trimesh
 from PIL import Image
 
 here = Path(__file__).resolve().parent
+MESHES = here.parent / "assets" / "payload" / "meshes"
 ap = argparse.ArgumentParser()
 ap.add_argument("--offnadir", default="0,10,20,30,37")
 ap.add_argument("--res", type=float, default=0.001, help="grid step, m")
 a = ap.parse_args()
 
-man = json.loads((here / "payload" / "manifest.json").read_text())
+man = json.loads((MESHES / "manifest.json").read_text())
 meshes, names = [], []
 for p in man["parts"]:
-    meshes.append(trimesh.load(here / "payload" / p["file"], force="mesh"))
+    meshes.append(trimesh.load(MESHES / p["file"], force="mesh"))
     names.append(p["name"])
 allm = trimesh.util.concatenate(meshes)
 owner = np.concatenate([np.full(len(m.faces), i) for i, m in enumerate(meshes)])
 print("ray engine:", type(allm.ray).__name__)
 
-out = here / "payload" / "visibility"
+out = here.parent / "docs" / "results" / "hole_visibility"
 out.mkdir(exist_ok=True)
 HALF = 0.16
 xs = np.arange(-HALF, HALF, a.res) + a.res / 2

@@ -1,10 +1,10 @@
 """Flat-field photon-transfer analysis of a ptc_capture.py flat sweep.
 
-    .venv/Scripts/python.exe sensor/analyze_flat.py CAPTURE_DIR [--dark sensor/results/dark.json]
+    .venv/Scripts/python.exe sensor/analyze_flat.py CAPTURE_DIR [--dark assets/camera/sensor/dark.json]
 
 Per setting: mean DN, frame-to-frame mean std (light/backlight flicker or drift), temporal noise
 from frame pairs (removes fixed pattern), spatial non-uniformity of the averaged frame (centre vs
-corners: vignetting + illumination), and the saturated fraction. Writes sensor/results/flat.json
+corners: vignetting + illumination), and the saturated fraction. Writes assets/camera/sensor/flat.json
 and a noise-vs-mean / mean-vs-exposure plot (flat_ptc.png).
 """
 import argparse
@@ -16,8 +16,8 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("capture", type=Path)
-ap.add_argument("--dark", type=Path, default=Path(__file__).resolve().parent / "results" / "dark.json")
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "flat.json")
+ap.add_argument("--dark", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "dark.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "flat.json")
 a = ap.parse_args()
 meta = json.loads((a.capture / "meta.json").read_text())
 dark = json.loads(a.dark.read_text())["per_gain"]

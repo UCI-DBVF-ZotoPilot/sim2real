@@ -12,7 +12,7 @@ B0332 (OV9281), then checks the simulator against real footage. The goal is a ca
 | 3. LED sensitivity | signal per mA for the actual 660 / 850 nm LEDs | to do |
 | 4. Sharpness | PSF from a slanted edge, centre and corners, visible and 850 nm | near range done (`optics/edge_sharpness.py`): σ 0.43 px in focus, flat across the image; flight-distance edge still to shoot |
 | 5. Timing | exposure-to-arrival latency, trigger mode (MCU-timed LED) | to do |
-| 6. Compression | MJPEG quantization tables read from real frames | done (`capture/probe_camera.py` → `camera_profile/b0332_probe.json`): fixed tables, ≈ IJG quality 64, 4:2:2 |
+| 6. Compression | MJPEG quantization tables read from real frames | done (`capture/probe_camera.py` → `assets/camera/mjpeg/b0332_probe.json`): fixed tables, ≈ IJG quality 64, 4:2:2 |
 | 7. Validation | real vs simulated known scenes, compared statistically | to do |
 
 ## Setup (Windows)
@@ -66,7 +66,7 @@ no printer.
 sim2real\.venv\Scripts\python sim2real\calibration\calibrate.py <capture folder> [more folders] --board <board.json>
 ```
 It removes near-duplicate frames and outliers, fits the standard and the rational distortion
-model, checks on held-out views, and writes `calibration/results/<name>/intrinsics.json` plus a
+model, checks on held-out views, and writes `assets/camera/calibration/<name>/intrinsics.json` plus a
 coverage/residual image.
 
 **Result (2026-12-06, iPad board, 262 views):** RMS 0.086 px (hold-out 0.086), fx 914.74 /

@@ -1,0 +1,116 @@
+{
+  "source": "assets/payload/FullAssembly.STEP",
+  "units": "m",
+  "up": "+z",
+  "origin": "centre of the bottom face",
+  "step_up_axis": "y",
+  "step_to_scene_rotation": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      -1
+    ],
+    [
+      0,
+      1,
+      0
+    ]
+  ],
+  "step_offset_mm": [
+    -11.467313613473292,
+    -1608.802065649285,
+    1226.6623553222787
+  ],
+  "parts": [
+    {
+      "name": "carbon plate_Part2",
+      "file": "carbon_plate_part2.ply",
+      "triangles": 3672,
+      "watertight": true,
+      "bbox_min_m": [
+        -0.1524,
+        -0.1524,
+        0.0055
+      ],
+      "bbox_max_m": [
+        0.1524,
+        0.1524,
+        0.0085
+      ],
+      "area_m2": 0.1487
+    },
+    {
+      "name": "outer casing_Part1",
+      "file": "outer_casing_part1.ply",
+      "triangles": 644500,
+      "watertight": true,
+      "bbox_min_m": [
+        -0.1549,
+        -0.1549,
+        0.003
+      ],
+      "bbox_max_m": [
+        0.1549,
+        0.1549,
+        0.3103
+      ],
+      "area_m2": 0.88549
+    },
+    {
+      "name": "bottom carbon plate_Part6",
+      "file": "bottom_carbon_plate_part6.ply",
+      "triangles": 47916,
+      "watertight": true,
+      "bbox_min_m": [
+        -0.2286,
+        -0.2286,
+        0.0
+      ],
+      "bbox_max_m": [
+        0.2286,
+        0.2286,
+        0.003
+      ],
+      "area_m2": 0.33266
+    },
+    {
+      "name": "Payload top piece_Part1",
+      "file": "payload_top_piece_part1.ply",
+      "triangles": 12546,
+      "watertight": true,
+      "bbox_min_m": [
+        -0.1016,
+        -0.1016,
+        0.3103
+      ],
+      "bbox_max_m": [
+        0.1016,
+        0.1016,
+        0.3765
+      ],
+      "area_m2": 0.08719
+    },
+    {
+      "name": "payload funnel_Part2",
+      "file": "payload_funnel_part2.ply",
+      "triangles": 23072,
+      "watertight": true,
+      "bbox_min_m": [
+        -0.1486,
+        -0.1485,
+        0.3687
+      ],
+      "bbox_max_m": [
+        0.1486,
+        0.1485,
+        0.4309
+      ],
+      "area_m2": 0.14719
+    }
+  ]
+}

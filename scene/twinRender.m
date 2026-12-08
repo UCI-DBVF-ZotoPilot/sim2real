@@ -77,7 +77,7 @@ if opts.radianceScale ~= 1
     scene = sceneSet(scene, 'photons', sceneGet(scene, 'photons') * opts.radianceScale);
 end
 
-M = load(fullfile(here, 'distortion', sprintf('map_%dx%d.mat', W, H)));
+M = load(fullfile(here, '..', 'assets', 'camera', 'distortion', sprintf('map_%dx%d.mat', W, H)));
 if abs(M.Krender(1, 1) - fRender) > 0.01
     error('distortion map was made for f = %.2f px, render uses %.2f: rerun distortion_map.py', ...
         M.Krender(1, 1), fRender);
@@ -97,7 +97,7 @@ imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
 % sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (optics/edge_sharpness.py; extrapolated past 0.8 m).
 oi = oiCreate('psf');
 oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
-ES = jsondecode(fileread(fullfile(here, '..', 'optics', 'results', 'edge_sharpness', 'summary.json')));
+ES = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'optics', 'edge_sharpness', 'summary.json')));
 z = max(opts.distance_m, 0.2);
 sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 % That blur was measured on an iPad (an LCD emits no NIR), i.e. at ~550 nm. Diffraction grows with
@@ -128,7 +128,7 @@ if opts.toneCurve
     % flats reach by s = 62 (7.8 ms). PLACEHOLDER scale until the outdoor grey card: the model's
     % signal at the swing (full well) maps to s = 62. With the camera's AE (below) the frame's DN
     % does not depend on that scale; only exposure time and noise do.
-    TC = jsondecode(fileread(fullfile(here, '..', 'sensor', 'results', 'tone_curve.json')));
+    TC = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'sensor', 'tone_curve.json')));
     sClip = 62;
     sN = [TC.s_nodes(:); sClip]; zN = [TC.z_nodes(:); 243];
     blackDN = TC.black;
@@ -165,7 +165,7 @@ sensor = sensorCompute(sensor, oi);
 % 2.1 DN rms, mostly column stripes (1.87 DN) and rows (0.80 DN). ISETCam's DSNU is i.i.d. per
 % pixel and has no row FPN, so the measured map is added here, in volts before quantization, and
 % not to pixels already at the swing (an ADC clips after the offset).
-F = load(fullfile(here, '..', 'sensor', 'results', 'dark_fpn.mat'), 'fpn_g000');
+F = load(fullfile(here, '..', 'assets', 'camera', 'sensor', 'dark_fpn.mat'), 'fpn_g000');
 fpn = double(F.fpn_g000);
 if ~isequal(size(fpn), [H W]), fpn = imresize(fpn, [H W], 'box'); end
 vs = sensorGet(sensor, 'pixel voltage swing');

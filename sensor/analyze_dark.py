@@ -1,7 +1,7 @@
 """Dark-frame analysis: black level, temporal read noise, DSNU (pixel fixed pattern), row/column
 fixed pattern, and dark-signal growth with exposure, per gain. Input: a ptc_capture.py dark sweep.
 
-    .venv/Scripts/python.exe sensor/analyze_dark.py CAPTURE_DIR [--out sensor/results/dark.json]
+    .venv/Scripts/python.exe sensor/analyze_dark.py CAPTURE_DIR [--out assets/camera/sensor/dark.json]
 
 DSNU: the spatial std of the per-pixel mean over N frames, with the temporal part removed
 (var_fpn = var_spatial(mean image) - var_temporal / N). Row/column FPN: std of the row/column
@@ -17,7 +17,7 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("capture", type=Path)
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "dark.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "dark.json")
 a = ap.parse_args()
 meta = json.loads((a.capture / "meta.json").read_text())
 rows = []

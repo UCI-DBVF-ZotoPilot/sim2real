@@ -3,10 +3,10 @@ sample the ideal pinhole render.
 
 The render is a pinhole camera with the principal point at the image centre and the focal length set
 by PBRT's fov. The real camera has the calibrated K and Brown-Conrady distortion
-(calibration/results/combined/intrinsics.json). For each real pixel we undistort it with the real
+(assets/camera/calibration/combined/intrinsics.json). For each real pixel we undistort it with the real
 K/dist (OpenCV, iterative) and project it with the render K.
 
-Output: scene/distortion/map_<W>x<H>.mat with mapx, mapy (0-based pixel coordinates in the render),
+Output: assets/camera/distortion/map_<W>x<H>.mat with mapx, mapy (0-based pixel coordinates in the render),
 plus the render K and the real K/dist used. render_payload.m warps the optical image with it before
 the sensor, so distortion happens in the optics, as in the real camera.
 
@@ -28,7 +28,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=800)
-    ap.add_argument("--intrinsics", default=str(ROOT / "calibration/results/combined/intrinsics.json"))
+    ap.add_argument("--intrinsics", default=str(ROOT / "assets/camera/calibration/combined/intrinsics.json"))
     ap.add_argument("--meta", default=str(HERE / "payload_scene/scene_meta.json"),
                     help="scene_meta.json from write_pbrt_scene.py (render fov)")
     args = ap.parse_args()
@@ -63,7 +63,7 @@ def main():
     err = np.abs(back.reshape(-1, 2) - pts.reshape(-1, 2)).max()
 
     inside = (mapx >= 0) & (mapx <= W - 1) & (mapy >= 0) & (mapy <= H - 1)
-    out = HERE / "distortion"
+    out = ROOT / "assets" / "camera" / "distortion"
     out.mkdir(exist_ok=True)
     fn = out / f"map_{W}x{H}.mat"
     savemat(fn, {"mapx": mapx.astype(np.float32), "mapy": mapy.astype(np.float32),

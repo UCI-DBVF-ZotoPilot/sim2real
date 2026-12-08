@@ -5,9 +5,9 @@ here, including the dead ends, is in `DEVELOPMENT.md`.
 
 ## What works
 - **Camera measurements:**
-  - Lens: `calibration/results/combined/intrinsics.json`, RMS 0.086 px.
-  - Sharpness: `optics/results/edge_sharpness/`, σ 0.43 px in focus.
-  - MJPEG tables: `camera_profile/b0332_probe.json`.
+  - Lens: `assets/camera/calibration/combined/intrinsics.json`, RMS 0.086 px.
+  - Sharpness: `assets/camera/optics/edge_sharpness/`, σ 0.43 px in focus.
+  - MJPEG tables: `assets/camera/mjpeg/b0332_probe.json`.
   - Dark frames: `%TEMP%\sim2real\captures\20261206_042122_ptc_dark`.
 - **Renderer:** native Windows pbrt-v4 (ISET fork + MSVC fix), GPU and CPU:
   - exe: `%USERPROFILE%\projects\pbrt-v4-cu129\build\pbrt.exe`

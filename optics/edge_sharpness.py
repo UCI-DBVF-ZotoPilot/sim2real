@@ -20,7 +20,7 @@ Caveats, all of which make the measured blur an upper bound on the lens's own bl
   * the board was 0.22-0.8 m away, much closer than flight distance.
 For the flight PSF, image an edge at 5-10 m (see the README).
 
-usage: edge_sharpness.py <intrinsics.json> [--out results/edge_sharpness]
+usage: edge_sharpness.py <intrinsics.json> [--out assets/camera/optics/edge_sharpness]
 """
 import argparse
 import json
@@ -34,7 +34,7 @@ from scipy.special import erf
 ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 ap.add_argument("intrinsics", type=Path, help="intrinsics.json from calibration/calibrate.py (lists the frames used)")
 ap.add_argument("--captures", type=Path, help="folder holding the capture folders (default: their recorded paths)")
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "edge_sharpness")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "optics" / "edge_sharpness")
 args = ap.parse_args()
 
 cal = json.loads(args.intrinsics.read_text())

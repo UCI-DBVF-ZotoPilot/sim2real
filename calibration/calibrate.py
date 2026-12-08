@@ -15,7 +15,7 @@ Both the standard 5-coefficient distortion model and the 8-coefficient rational 
 The standard model is saved unless --model rational is given. The report says whether the
 rational model is worth it.
 
-Outputs (calibration/results/<capture folder name>/):
+Outputs (assets/camera/calibration/<capture folder name>/):
   intrinsics.json   camera matrix, distortion, uncertainties, errors, everything used
   report.png        coverage of the image, plus residual vectors (magnified) for every used corner
 usage: calibrate.py <capture folder> [more folders] --board board/ipad_pro_11_m2_charuco.json [--model standard|rational]
@@ -36,7 +36,7 @@ ap.add_argument("--max-board-sat", type=float, default=15.0,
                 help="max %% of board pixels at >= 250 (tested: including frames up to ~6%% clipped "
                      "moved the result < 0.1 px)")
 ap.add_argument("--dup-px", type=float, default=4.0, help="frames whose shared corners moved less than this are duplicates")
-ap.add_argument("--out", type=Path, help="default: calibration/results/<frames folder name>")
+ap.add_argument("--out", type=Path, help="default: assets/camera/calibration/<frames folder name>")
 args = ap.parse_args()
 
 b = json.loads(args.board.read_text())
@@ -201,7 +201,7 @@ for v, rv, tv in zip(vs, r["rvecs"], r["tvecs"]):
 cv2.putText(rep, f"{args.model}: RMS {r['rms']:.3f} px, hold-out {chosen['holdout_rms']:.3f} px, {len(vs)} views; "
             f"residuals x50, red cells = no corners", (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1, cv2.LINE_AA)
 
-out = args.out or Path(__file__).resolve().parent / "results" / "+".join(d.name for d in args.frames)
+out = args.out or Path(__file__).resolve().parents[1] / "assets" / "camera" / "calibration" / "+".join(d.name for d in args.frames)
 out.mkdir(parents=True, exist_ok=True)
 cv2.imwrite(str(out / "report.png"), rep)
 nd = 8 if args.model == "rational" else 5

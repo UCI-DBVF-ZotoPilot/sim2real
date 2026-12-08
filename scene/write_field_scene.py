@@ -555,7 +555,7 @@ def spd(vals):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--intrinsics", type=Path,
-                    default=here.parent / "calibration" / "results" / "combined" / "intrinsics.json")
+                    default=here.parent / "assets" / "camera" / "calibration" / "combined" / "intrinsics.json")
     ap.add_argument("--local-time", default="2027-04-07 11:00", help="EDT, during the Fly-Off (Apr 6-9 2027)")
     ap.add_argument("--sky-fraction", type=float, default=0.18, help="diffuse sky / direct horizontal")
     ap.add_argument("--course-json", type=Path, help="overrides for COURSE (marking style)")

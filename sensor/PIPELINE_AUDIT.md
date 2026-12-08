@@ -54,7 +54,7 @@ judged on the 2–10 m, near-nadir use case.
 | payload | white paint | 0.50 at 395 nm, 0.85-0.86 from 500 nm on | APPROXIMATE | gap 5 |
 | payload | paint layout | layout A: solid bands 5.5-7.5 and 9.5-12.5 cm; code on the rim 13-14.8 cm (k sectors); floor ring 1-2.5 cm + 0.5 cm dot | design | `payload_into_field.py --rings/--floor` |
 | render | pbrt-v4 GPU NIR build, 61 bands 395-1005 nm, 64 spp | | CITED (build) | gap 10 |
-| geometry | intrinsics, distortion | f = 914.7 px, principal point (+15, +9) px off centre; distortion map | MEASURED (calibration) | `calibration/results/combined` |
+| geometry | intrinsics, distortion | f = 914.7 px, principal point (+15, +9) px off centre; distortion map | MEASURED (calibration) | `assets/camera/calibration/combined` |
 | optics | f-number; blur | f/2.8; σ² = s0² + (G·\|1/z − 1/z_f\|)², s0 0.43 px, G 0.31, z_f 0.67 m; diffraction swapped per band | CITED / MEASURED ≤0.8 m | gaps 2, 3 |
 | optics | vignetting | skipped | MISSING | gap 11 |
 | sensor | resolution, pixel, shutter | 1280×800, 3 µm, global shutter | CITED | |
@@ -64,7 +64,7 @@ judged on the 2–10 m, near-nadir use case.
 | sensor | PRNU | 0.5% | PLACEHOLDER | flats |
 | output | tone curve | YUY2/MJPG only, f(s) measured to s=40, linear to the 243 DN plateau | MEASURED | VALIDATION §4 |
 | output | AE | whole-frame power mean p=2.5 held at 126 DN | MEASURED indoors | gaps 1, 9 |
-| output | MJPEG | measured luma quantisation table (~IJG 64) | MEASURED | `camera_profile/b0332_probe.json` |
+| output | MJPEG | measured luma quantisation table (~IJG 64) | MEASURED | `assets/camera/mjpeg/b0332_probe.json` |
 | detector | threshold; contours; grouping | 41×41 local mean ± 0.5 local sd, both polarities; ellipse fit 3-150 px, b/a > 0.6, area within 25%; centres within 2 px + 15% a; key = (distinct sizes, edge strength) | design | `evaluate_payload.py` |
 | ID decoder | unwrap; score | ellipse-rectified polar unwrap ρ 0.3-1.6 × the reference ellipse; centre refined ±2 steps; coherent sum across radius × peak vs k±1 | design | `decode_id2.py` |
 | ID decoder | acceptance | no-code ceiling over 66 plain-ring renders: k5 0.80, k7 1.07, k9 0.63 | measured in sim | |

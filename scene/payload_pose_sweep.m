@@ -13,7 +13,7 @@ addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_pose';
-cal = jsondecode(fileread(fullfile(here, '..', 'calibration', 'results', 'combined', 'intrinsics.json')));
+cal = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'calibration', 'combined', 'intrinsics.json')));
 fx = cal.camera_matrix(1, 1);
 W = 1280; H = 800;
 heights = [2 3 5 7 9.144 12 15];

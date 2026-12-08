@@ -6,7 +6,7 @@ back. If a setting makes signal-above-black double with each exposure doubling, 
 gives linear output for photon-transfer measurements.
 
   ptc_capture.py's defaults: GAMMA 100, CONTRAST 32, BRIGHTNESS 0, SHARPNESS 0.
-usage: tone_probe.py [--index 1]  -> sensor/results/tone_probe.json
+usage: tone_probe.py [--index 1]  -> assets/camera/sensor/tone_probe.json
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--index", type=int, default=1)
-ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "results" / "tone_probe.json")
+ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "assets" / "camera" / "sensor" / "tone_probe.json")
 a = ap.parse_args()
 cap = cv2.VideoCapture(a.index, cv2.CAP_DSHOW)
 if not cap.isOpened():

@@ -7,7 +7,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 % filter, so the 700-1000 nm shape matters as much as the visible one.
 %   Sun: ASTM G173-03 direct-normal spectrum (SMARTS 2.9.2, AM1.5, US standard atmosphere,
 %     1.42 cm precipitable water), box-averaged to 5 nm. The venue's sun at ~47 deg elevation is
-%     AM ~1.45, close to G173's 1.5. Data: field/astm_g173/ASTMG173.csv (pvlib-python's copy of
+%     AM ~1.45, close to G173's 1.5. Data: assets/spectra/astm_g173/ASTMG173.csv (pvlib-python's copy of
 %     the ASTM table; nrel.gov was unreachable 2026-12-07). Replaced a hand-tabulated shape that
 %     was 44% high at 400 nm (QE-weighted NIR/visible only 3% off): sensor/VALIDATION.md.
 %   Sky: the diffuse sky is scattered sunlight, so sky = sun x a scattering falloff:
@@ -19,7 +19,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 % pbrt normalises each light photometrically. piLightSet needs evenly spaced wavelengths.
 
 here = fileparts(mfilename('fullpath'));
-d = readmatrix(fullfile(here, 'field', 'astm_g173', 'ASTMG173.csv'), 'NumHeaderLines', 2);
+d = readmatrix(fullfile(here, '..', 'assets', 'spectra', 'astm_g173', 'ASTMG173.csv'), 'NumHeaderLines', 2);
 wl = d(:, 1); direct = d(:, 4);
 w = 395:5:1005;
 sun = zeros(size(w));
