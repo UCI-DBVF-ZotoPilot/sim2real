@@ -1,8 +1,8 @@
 # Vision pipeline audit (2026-12-07)
 
 This audit covers every stage from the sun to the detector output, as used by the payload ring and ID
-tests (`scene/payload_grass_sweep.m` → `twinRender.m` → `mjpeg_stage.py` → `evaluate_payload.py` /
-`decode_id2.py`). The camera-model rows extend `sensor/VALIDATION.md` §2; that file keeps the
+tests (`scene/payload_grass_sweep.m` → `twinRender.m` → `s2r.camera.mjpeg` → `s2r.eval.payload` /
+`s2r.eval.decode_id`). The camera-model rows extend `sensor/VALIDATION.md` §2; that file keeps the
 measurements. Status is MEASURED, CITED, APPROXIMATE, PLACEHOLDER or MISSING.
 
 **Impact** is my estimate of how much the item could change the payload detection or ID results,
@@ -32,7 +32,7 @@ judged on the 2–10 m, near-nadir use case.
   but the final clamp at 243 also caps the GAMMA-mapped values, so the output stays monotonic. Whether
   the real camera's 243 plateau sits before or after its GAMMA stage is unmeasured (it matters only for
   GAMMA ≠ 100).
-- **`evaluate_payload.py` band contrast off nadir:** the truth mask samples bands at one height
+- **`s2r.eval.payload` band contrast off nadir:** the truth mask samples bands at one height
   (z 0.405 + lift) through a straight-down projection. Off nadir the `cnr` column goes to ~0 or negative
   while the rings are plainly visible. Treat `cnr` as valid near nadir only.
 - **Centre-error bias off nadir:** ~2 px at 37°, the same in pixels at every height, so it looks
@@ -45,14 +45,14 @@ judged on the 2–10 m, near-nadir use case.
 
 | stage | parameter | value | status | source |
 |---|---|---|---|---|
-| site / time | lat, lon; date | 39.567 N, 76.25 W; 2027-04-07 11:00 EDT (sun el 46.6°, az 130.4°) | CITED (NOAA algorithm) | `write_field_scene.py` |
+| site / time | lat, lon; date | 39.567 N, 76.25 W; 2027-04-07 11:00 EDT (sun el 46.6°, az 130.4°) | CITED (NOAA algorithm) | `s2r.scene.field` |
 | sun | spectrum; illuminance | ASTM G173 direct-normal; clear-sky Kasten air mass: 86 klx (April 11:00), 122 klx (June 21 13:00) | CITED / APPROXIMATE | VALIDATION §2 |
 | sky | spectrum; level | sun × Rayleigh/aerosol falloff; 18% of direct, uniform | BOUNDED / APPROXIMATE | gap 7 |
-| ground | grass sward, thatch, soil, NIR to 1005 nm | prompt 01 | APPROXIMATE (literature spectra) | `write_field_scene.py` |
+| ground | grass sward, thatch, soil, NIR to 1005 nm | prompt 01 | APPROXIMATE (literature spectra) | `s2r.scene.field` |
 | payload | geometry | the user's STEP (`payload/*.ply`), lifted 3 cm on the sward | MEASURED (CAD) / APPROXIMATE (lift) | `payload/manifest.json` |
 | payload | black plastic, carbon plates | coated diffuse 5% / 4% flat | APPROXIMATE | gap 4 |
 | payload | white paint | 0.50 at 395 nm, 0.85-0.86 from 500 nm on | APPROXIMATE | gap 5 |
-| payload | paint layout | layout A: solid bands 5.5-7.5 and 9.5-12.5 cm; code on the rim 13-14.8 cm (k sectors); floor ring 1-2.5 cm + 0.5 cm dot | design | `payload_into_field.py --rings/--floor` |
+| payload | paint layout | layout A: solid bands 5.5-7.5 and 9.5-12.5 cm; code on the rim 13-14.8 cm (k sectors); floor ring 1-2.5 cm + 0.5 cm dot | design | `s2r.scene.payload_field --rings/--floor` |
 | render | pbrt-v4 GPU NIR build, 61 bands 395-1005 nm, 64 spp | | CITED (build) | gap 10 |
 | geometry | intrinsics, distortion | f = 914.7 px, principal point (+15, +9) px off centre; distortion map | MEASURED (calibration) | `assets/camera/calibration/combined` |
 | optics | f-number; blur | f/2.8; σ² = s0² + (G·\|1/z − 1/z_f\|)², s0 0.43 px, G 0.31, z_f 0.67 m; diffraction swapped per band | CITED / MEASURED ≤0.8 m | gaps 2, 3 |
@@ -65,6 +65,6 @@ judged on the 2–10 m, near-nadir use case.
 | output | tone curve | YUY2/MJPG only, f(s) measured to s=40, linear to the 243 DN plateau | MEASURED | VALIDATION §4 |
 | output | AE | whole-frame power mean p=2.5 held at 126 DN | MEASURED indoors | gaps 1, 9 |
 | output | MJPEG | measured luma quantisation table (~IJG 64) | MEASURED | `assets/camera/mjpeg/b0332_probe.json` |
-| detector | threshold; contours; grouping | 41×41 local mean ± 0.5 local sd, both polarities; ellipse fit 3-150 px, b/a > 0.6, area within 25%; centres within 2 px + 15% a; key = (distinct sizes, edge strength) | design | `evaluate_payload.py` |
-| ID decoder | unwrap; score | ellipse-rectified polar unwrap ρ 0.3-1.6 × the reference ellipse; centre refined ±2 steps; coherent sum across radius × peak vs k±1 | design | `decode_id2.py` |
+| detector | threshold; contours; grouping | 41×41 local mean ± 0.5 local sd, both polarities; ellipse fit 3-150 px, b/a > 0.6, area within 25%; centres within 2 px + 15% a; key = (distinct sizes, edge strength) | design | `s2r.eval.payload` |
+| ID decoder | unwrap; score | ellipse-rectified polar unwrap ρ 0.3-1.6 × the reference ellipse; centre refined ±2 steps; coherent sum across radius × peak vs k±1 | design | `s2r.eval.decode_id` |
 | ID decoder | acceptance | no-code ceiling over 66 plain-ring renders: k5 0.80, k7 1.07, k9 0.63 | measured in sim | |

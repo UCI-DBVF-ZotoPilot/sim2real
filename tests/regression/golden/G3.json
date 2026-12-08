@@ -19,7 +19,7 @@
   "rings": "0.055:0.075,0.095:0.125,0.130:0.148@k9",
   "yaw_deg": 33.0
  },
- "payload_into_field/payload_world.pbrt": "1a1415c55ec6c2c991453bc4bc6a4f16f0c73ea2c9a2c50f773946ca1d215fbb",
+ "payload_into_field/payload_world.pbrt": "ca1034e3e8141e47b4b2d51369f129c5fb462cb239d8416b4e72774244e6fffc",
  "payload_into_field/textures/payload_floor.png": "ce21f1f89eb3b927af9b1960528675c38e85d85749e0d28d51ae4eae6a8196ae",
  "payload_into_field/textures/payload_rings.png": "7166ac91c2ec8a17635680f9b196805f871948cc5f393dc47df78e2459698ae5",
  "write_pbrt_scene/payload_scene.pbrt": "41651159ed3304f6c7ebf8122bd7ca2901c6a4d4da4f9d523cef955e85ab9890",

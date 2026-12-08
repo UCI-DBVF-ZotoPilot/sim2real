@@ -1,6 +1,6 @@
 # run_pending_renders.ps1 - the render queue left after the 2026-12-06 GPU wedge. Resumable: rerun it
 # and finished views are skipped (SKIPDONE). Each field: NIR render (GPU) -> visible-only ablation
-# from the same EXRs (CPU) -> evaluate_field.py -> compare_nir.py. Logs: work\renders\queue_<time>.log
+# from the same EXRs (CPU) -> s2r.eval.field -> s2r.eval.compare_nir. Logs: work\renders\queue_<time>.log
 #
 #   powershell -ExecutionPolicy Bypass -File %USERPROFILE%\projects\dbvf_studies\sim2real\scene\run_pending_renders.ps1
 param(
@@ -41,7 +41,7 @@ if ($LASTEXITCODE -ne 0) { throw "smoke test failed (see $log)" }
 $v = Import-Csv (Join-Path $renders 'vram_log.csv') | Select-Object -Last 1
 $used = ([double]$v.peak_mib - [double]$v.baseline_mib) / 1024
 "smoke: pbrt used ~$([math]::Round($used, 2)) GiB vs lint estimate $($v.est_gib) GiB in $($v.seconds) s" | Tee-Object -FilePath $log -Append
-if ($used -gt 1.25 * [double]$v.est_gib) { throw 'measured GPU memory exceeds the lint estimate by >25%: recalibrate lint_pbrt_gpu.py before full renders' }
+if ($used -gt 1.25 * [double]$v.est_gib) { throw 'measured GPU memory exceeds the lint estimate by >25%: recalibrate python/s2r/render/lint.py before full renders' }
 Remove-Item Env:PBRT_DEVICE, Env:OUTTAG
 
 foreach ($f in $Fields) {
@@ -52,8 +52,8 @@ foreach ($f in $Fields) {
     if ($LASTEXITCODE -ne 0) { throw "render_field failed for $f (see $log)" }
     matlab -batch "run('$here\nir_ablation.m')" *>> $log
     if ($LASTEXITCODE -ne 0) { throw "nir_ablation failed for $f (see $log)" }
-    & $py "$here\evaluate_field.py" "$renders\$f" "$renders\${f}_vis" *>> $log
-    & $py "$here\compare_nir.py" "$renders\$f" *>> $log
+    & $py -m s2r.eval.field "$renders\$f" "$renders\${f}_vis" *>> $log
+    & $py -m s2r.eval.compare_nir "$renders\$f" *>> $log
     "done $f" | Tee-Object -FilePath $log -Append
 }
 Select-String -Path $log -Pattern '\[twin\]|\[ablation\]|done ' | ForEach-Object { $_.Line }

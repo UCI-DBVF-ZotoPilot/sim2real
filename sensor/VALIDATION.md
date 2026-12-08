@@ -52,15 +52,15 @@ Files: `renders/paint_base/summary_before_audit.md` vs `summary.md`.
 | full well, conversion gain | **OPEN, not measurable from DN directly** | no raw format; noise through the fitted curve is not a clean shot-noise line (§4). Fold into one absolute scale from the outdoor grey card |
 | gain law | **APPROXIMATE**: ×2.3 / 3.9 / ~6 / ~10.5 at gain 25/50/75/100 (±20%) | signal through the gain-0 curve, mid-range exposures (§4); the toe disagrees |
 | QE 400-1000 nm | APPROXIMATE | relative check with 850/940 nm LEDs; no published curve |
-| DSNU / dark fixed pattern | **MEASURED** (see §3): 2.11 DN rms at gain 0 (column 1.87, row 0.80, pixel ~0.6) → 5.5 DN at gain 100; the twin adds this unit's measured map | `sensor/analyze_dark.py` on the 2026-12-06 dark sweep → `assets/camera/sensor/dark.json`, `dark_fpn.mat` |
+| DSNU / dark fixed pattern | **MEASURED** (see §3): 2.11 DN rms at gain 0 (column 1.87, row 0.80, pixel ~0.6) → 5.5 DN at gain 100; the twin adds this unit's measured map | `s2r.measure.analyze_dark` on the 2026-12-06 dark sweep → `assets/camera/sensor/dark.json`, `dark_fpn.mat` |
 | PRNU | MOCK 0.5% | flats |
 | f-number 2.8 | CITED (Arducam datasheet), ±? | open |
 | PSF at 9-15 m | extrapolated from ≤ 0.8 m | slanted edge outdoors at 3/5/10 m |
 | vignetting | skipped | flats |
-| auto-exposure | **MEASURED (indoor, 4 scenes)**: holds the power mean (mean z^2.5)^(1/2.5) of output DN at 126 ± 5; gain stays 0 | §5; `sensor/ae_probe.py` → `results/ae_scenes.json`. Outdoors and the minimum exposure still to check |
-| sensor tone curve | **MEASURED (empirical)** at GAMMA 100 / CONTRAST 32, gain 0: toe, ~6-10 DN per unit, shoulder; clip 243 at gain 0, 255 at gain ≥ 25; residual 2.6 DN | `sensor/fit_tone_curve.py` → `results/tone_curve.json` (§4). Exposure steps assumed exactly 2× (unverified) |
+| auto-exposure | **MEASURED (indoor, 4 scenes)**: holds the power mean (mean z^2.5)^(1/2.5) of output DN at 126 ± 5; gain stays 0 | §5; `s2r.measure.ae_probe` → `results/ae_scenes.json`. Outdoors and the minimum exposure still to check |
+| sensor tone curve | **MEASURED (empirical)** at GAMMA 100 / CONTRAST 32, gain 0: toe, ~6-10 DN per unit, shoulder; clip 243 at gain 0, 255 at gain ≥ 25; residual 2.6 DN | `s2r.measure.fit_tone_curve` → `results/tone_curve.json` (§4). Exposure steps assumed exactly 2× (unverified) |
 | lens NIR transmission | unknown, flat | LED test |
-| sun spectrum | **CITED**: ASTM G173-03 direct-normal (AM1.5) | the old hand curve was within ±10% over 450-1000 nm but 44% high at 400 nm; QE-weighted NIR/visible −3% (white and grass). `scene/field/compare_sun_g173.py` |
+| sun spectrum | **CITED**: ASTM G173-03 direct-normal (AM1.5) | the old hand curve was within ±10% over 450-1000 nm but 44% high at 400 nm; QE-weighted NIR/visible −3% (white and grass). `scene/field/s2r.eval.sun_g173` |
 | sky spectrum | **BOUNDED**: sun × Rayleigh/aerosol falloff | G173 has no clean diffuse spectrum; its global − direct (with ground reflection) caps sky NIR at ~2.4× → ≤ +8% on grass's total NIR signal |
 | clear-sky illuminance model | APPROXIMATE | grey card + lux reading |
 | motion blur | not modelled | add once the exposure range is known |
@@ -86,7 +86,7 @@ default gamma/contrast).
 
 ## 4. Tone curve (2026-12-07 flat sweep)
 Data: `%TEMP%\sim2real\captures\20261207_175325_ptc_flat` (gains 0-100 × 2^-13..2^-4 s, 8 frames,
-paper on a white screen). `sensor/tone_probe.py` → `results/tone_probe.json`.
+paper on a white screen). `s2r.measure.tone_probe` → `results/tone_probe.json`.
 
 - **No linear output exists.** The camera only delivers YUY2 or MJPG. GREY/Y800/Y8/Y16 are
   accepted but still deliver YUY2; Y10/RAW8/BA81 are refused. Signal above black does not double
@@ -94,8 +94,8 @@ paper on a white screen). `sensor/tone_probe.py` → `results/tone_probe.json`.
 - **GAMMA (72-500) and CONTRAST (0-64) only reshape the curve.** No setting is linear. GAMMA acts
   roughly as out = 255·(out₁₀₀/255)^(100/GAMMA).
 - **Debevec-Malik failed** (non-monotone curve): the sensor pedestal breaks its log model, and
-  there were only six exposures. `fit_response.py` is kept for the record; its output is invalid.
-- **Linear-space fit** (`fit_tone_curve.py`): z = f(a_b·t), with f monotone and f(0) = 21.9, and
+  there were only six exposures. `s2r.measure.fit_response` is kept for the record; its output is invalid.
+- **Linear-space fit** (`s2r.measure.fit_tone_curve`): z = f(a_b·t), with f monotone and f(0) = 21.9, and
   a per-block illumination a_b (0.86-1.31). Residual 2.6 DN rms over 3841 block-points.
 
 | s (centre @ 0.12 ms = 1) | 0 | 1 | 2 | 4 | 8 | 16 | 24 | 32 | 40 |
@@ -142,7 +142,7 @@ linear, `LINEAR_DN=1`), `renders/paint_base` (G173 sun + tone curve).
   it is unmeasured. A detector with absolute DN thresholds is fragile against it either way.
 
 ## 5. The camera's auto-exposure (2026-12-07, indoors, evening)
-`sensor/ae_probe.py` turns the camera's AE on at the tone-curve defaults, waits 4 s, and records
+`s2r.measure.ae_probe` turns the camera's AE on at the tone-curve defaults, waits 4 s, and records
 6 s. The driver's exposure and gain readbacks do not update under AE, so only the output frame
 is informative.
 
@@ -180,7 +180,7 @@ is informative.
   the deciding test.
 
 ### Detector made contrast-normalised (2026-12-07)
-`evaluate_field.py` now stretches a 1.5-radius window around each expected ring to its 1-99%
+`s2r.eval.field` now stretches a 1.5-radius window around each expected ring to its 1-99%
 percentiles before Hough, and counts clipping at ≥ 241 DN (the camera's plateau) instead of 254.
 The stand-in Hough now finds **8/8 rings in all three `paint_base` variants**: old linear model,
 tone curve with the old AE, and tone curve with the measured AE. So the 1/8 and 0/8 results were

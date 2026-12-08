@@ -21,33 +21,33 @@ below say `renders/...` and `scene/<scene>`: read those as `work/renders/...` an
   - Known GPU limits of this build: pbrt's spectrum `mix` *texture* crashes (illegal memory access),
     and mix-material amounts must be image/constant textures. Use mix materials with image maps.
 - **Twin chain:** `scene/twinRender.m`: overscan render → calibrated distortion → defocus blur at
-  the subject distance → OV9281 sensor (median at 60% of full well). Then `scene/mjpeg_stage.py`.
-- **Payload scene:** `scene/write_pbrt_scene.py` + `scene/render_payload.m` (30 ft, black payload).
+  the subject distance → OV9281 sensor (median at 60% of full well). Then `s2r.camera.mjpeg`.
+- **Payload scene:** `s2r.scene.payload_ground` + `scene/render_payload.m` (30 ft, black payload).
   Sweep: `scene/height_sweep.ps1`.
 - **DBVF course scene (new):**
-  - `scene/write_field_scene.py [--paint white|fluor_orange]` writes the RFP v2 course: grass with
+  - `s2r.scene.field [--paint white|fluor_orange]` writes the RFP v2 course: grass with
     spectral turf mixes, painted rings and zone outlines, and the sun for April 7 2027 at the venue.
   - `scene/render_field.m` (ISET3d Copy exporter, absolute illuminance from a white reference)
     renders 9 mission views.
-  - `scene/evaluate_field.py` projects the true geometry and scores contrast and ring detection.
+  - `s2r.eval.field` projects the true geometry and scores contrast and ring detection.
   - Sources and assumptions: `scene/field/SOURCES.md`.
 
 ## Open items
 - **Course facts:** paint colour and line style are unknown (no past photo shows them). Ask
   FLY@vtol.org or a returning team. D's width is inferred.
-- **Captures:** flat frames (`python sensor/ptc_capture.py flat`: full well, QE, falloff) and a
+- **Captures:** flat frames (`python -m s2r.measure.ptc_capture flat`: full well, QE, falloff) and a
   far-edge shot at 5-10 m (PSF at 30 ft). Covered in full by prompt 02.
 - **Grass:** the default is blade geometry. About 12k blades/m² of diffuse-transmission leaves
-  are instanced as 0.25 m tiles over the course (sward model: `scene/sward.py`). Dryness comes
+  are instanced as 0.25 m tiles over the course (sward model: `s2r.scene.sward`). Dryness comes
   from a world-space map and mower lanes from blade lean. `--grass flat` gives the old textured
   plane.
-- **Spray paint (`scene/paint.py`).** Paint coats whatever stands on the mark, with probability
+- **Spray paint (`s2r.scene.paint`).** Paint coats whatever stands on the mark, with probability
   A(x, y)·Q(z):
   - A is a simulated can or striper deposition map at 1 cm.
   - Q is the spray exposure, ray-cast through each tile kind.
   - Ageing, regrowth and mowing after painting are modelled.
   - Paint state is randomised with `--randomize` (`FIELD["paint"]`).
-  - The CPU look test is `scene/paint_view_test.py SCENE --render`.
+  - The CPU look test is `s2r.scene.preview_paint SCENE --render`.
   - Basis and approximations: `scene/field/SOURCES.md`.
   - The `weeds_on_marks` stopgap is removed.
 - **GPU image maps:** always write them with `save_map` (sRGB-encoded, default encoding). The
@@ -119,8 +119,8 @@ powershell -ExecutionPolicy Bypass -File %USERPROFILE%\projects\dbvf_studies\sim
   `rand4` use fluorescent orange paint.
 - **Views:** H_30ft, ABC_30ft, S_overview_50ft and D_approach_tilt20, all NIR, about 2.3 GPU-min
   per view.
-- **Steps per field:** the visible-only ablation, then `evaluate_field.py`, then
-  `compare_nir.py` → `renders/<field>/nir_vs_vis.md`.
+- **Steps per field:** the visible-only ablation, then `s2r.eval.field`, then
+  `s2r.eval.compare_nir` → `renders/<field>/nir_vs_vis.md`.
 - **Resuming:** the script vets the System log and `nvidia-smi` first. Finished views are skipped
   (`SKIPDONE`), and each view keeps its `radiance.exr`, so the camera model can be re-run without
   re-rendering.
@@ -132,7 +132,7 @@ powershell -ExecutionPolicy Bypass -File %USERPROFILE%\projects\dbvf_studies\sim
 - **The toolchain matrix** is in `renderer/COMPATIBILITY.md`. Every pair is documented except
   OptiX 8.0 on Blackwell, which is field-proven for our features.
 - **Every render goes through `piRenderLocalWin.m`:**
-  1. `lint_pbrt_gpu.py` checks the exact written scene: only features proven on this build;
+  1. `s2r.render.lint` checks the exact written scene: only features proven on this build;
      known crashers such as the spectrum `mix` texture; spectra covering 395-1005 nm; a memory and
      time budget.
   1b. `host_preflight.ps1` (CPU and GPU) refuses unless physical RAM and commit charge both
@@ -166,7 +166,7 @@ Reading:
 - **New hard cases.** These should become test cases:
   - flowering mustard is as bright as paint in NIR (s15, ring C);
   - tall tufts break a ring into fragments (s12 rings A, C and H are plainly visible, but the
-    stand-in Hough in `evaluate_field.py`, so far only exercised on saturated paint, misses them);
+    stand-in Hough in `s2r.eval.field`, so far only exercised on saturated paint, misses them);
   - fluorescent orange is close to grass in NIR mono (rand2o CNR ~1-3).
 - **Not a paint-only comparison.** The old fields also carried the GPU texture-encoding bias in
   the dry, soil and speckle maps, and the tile layout differs. Compare in distribution, not
@@ -187,11 +187,11 @@ Reading:
    - Camera AE MEASURED indoors (VALIDATION §5): power mean (p 2.5) of output DN ≈ 126; now the
      twin's default AE. paint_base with it: grass ~124, paint 134-153 DN, stand-in Hough 0/8.
    - PAYLOAD RINGS (user 2026-12-07: stage-1 localisation = concentric white rings PAINTED on the
-     black payload's top cone; field rings are secondary). `write_pbrt_scene.py --rings` (default
+     black payload's top cone; field rings are secondary). `s2r.scene.payload_ground --rings` (default
      white bands 5.5-7.5 and 9.5-12.5 cm plan-view radius; world block now Included so ISET3d's
      Copy exporter keeps it), `render_payload.m` (Copy exporter, PAYLOAD_SCENE env),
      `payload_sweep.m` (camera-only sweep: AE 50-240, gain x4-x30, GAMMA 72/500, linear),
-     `evaluate_payload.py` (prior-free adaptive-threshold concentric-ellipse detector).
+     `s2r.eval.payload` (prior-free adaptive-threshold concentric-ellipse detector).
      30 ft nadir: rings found in 14/14 variants, centre error 0.02-0.42 px (<= 0.4 cm); the
      ringless control gives 0/14 (locks onto payload+shadow, ~9 cm off). Over-exposure merges the
      two bands into one annulus (ring count would not survive as an ID at 30 ft).
@@ -204,10 +204,10 @@ Reading:
      renders/payload_grass/sheet_h*.png. The `cnr` column goes ~0 or negative off nadir; the renders
      show clear rings, so it's probably the band-sampling truth mask misplacing off nadir (unchecked).
      Grey-ground poses (renders/payload_pose, 34 done) predate the cap.
-   - HOLE (`scene/hole_visibility.py`, ray-cast of the STEP meshes): the throat shows the casing top,
+   - HOLE (`s2r.eval.hole_visibility`, ray-cast of the STEP meshes): the throat shows the casing top,
      a flat disk r 4.4 cm, 7.4 cm below the lip (user: solid, paintable). A floor ring of radius r
      stays fully visible while 7.4 cm x tan(off-nadir) < 4.4 cm - r (r 2.5 cm: to ~15 deg).
-   - IDENTITY (prompt 03; user: 3 payloads, no yaw, stencil). `payload_into_field.py --rings
+   - IDENTITY (prompt 03; user: 3 payloads, no yaw, stencil). `s2r.scene.payload_field --rings
      "r0:r1@kN"` paints N white sectors, `--floor` paints the hole floor; sweep env RINGS / FLOOR /
      GRASS_OUT. `decode_id.py` = angular FFT around the detected centre, score = power fraction x
      peak sharpness. Null set (66 plain-ring renders): max score 0.12, nearly always reads "k=3"
@@ -217,15 +217,15 @@ Reading:
      renders/payload_id_A7, payload_id_B7, id_k7_compare.png. Floor rings rendered but not yet
      evaluated (close range).
    - User 2026-12-07: accuracy only matters near straight down (RTK gets the drone overhead).
-   - `decode_id2.py` (v2: unwrap on the detected ellipse incl. orientation, now saved by
-     evaluate_payload as `ang`; per-row normalisation; coherent sum across radius + peak test).
+   - `s2r.eval.decode_id` (v2: unwrap on the detected ellipse incl. orientation, now saved by
+     s2r.eval.payload as `ang`; per-row normalisation; coherent sum across radius + peak test).
      Null max per k: k=3 1.79, k=5 0.78, k=7 0.15. k=7 codes: A 9.6 / 8.6 (corner now readable),
      B 9.9 / 3.1. Radius ratios of detected ring edges repeat to +-0.001-0.013 near nadir (but which
      edges are found changes with height), so a ring-radius-ratio ID is a viable alternative.
    - ID SWEEP DONE (2026-12-07; user picked k = 5/7/9, layout A = code on the rim 13-14.8 cm, both
      localisation bands solid, floor ring 1-2.5 cm + dot 0.5 cm): 18 near-nadir poses each (heights
      10/9.1/7/5/3/2 m x offsets 0, 11-18 deg): 55/55 found and decoded, confusion matrix diagonal.
-     decode_id2 fixes on the way: centre refinement (a 2 px off unwrap centre halved the score at
+     s2r.eval.decode_id fixes on the way: centre refinement (a 2 px off unwrap centre halved the score at
      3 m) and a consistent reference ellipse (a payload+shadow blob caused one misread at 2 m).
      Null ceilings (66 plain-ring renders): k5 0.80, k7 1.07, k9 0.63; worst true score >= 5x the
      ceiling (2-3 m), 8-13x at 7-10 m. Centre error <= 0.5 cm at 2-5 m, <= 1.3 cm at 10 m (18 deg).
@@ -245,7 +245,7 @@ Reading:
      gain x4-x30, GAMMA 72/500 and the linear model all pass, with centre error <= 1.0 cm. Unlike grey
      ground (rings survived AE 240), NIR-bright grass clips together with the white paint, so
      exposure control matters (fix exposure or meter on the payload ROI, and keep the AE target <= ~180).
-   - DRONE SHADOW MODELLED (2026-12-08): `payload_into_field.py --drone X Y Z` (PLACEHOLDER X-quad
+   - DRONE SHADOW MODELLED (2026-12-08): `s2r.scene.payload_field --drone X Y Z` (PLACEHOLDER X-quad
      0.70 m diagonal, 20 cm body, frozen 10 in props), sweep env DRONE=1, SUN="el az lux",
      SHADOW_POSES=1. Midsummer noon (2027-06-21 13:00 EDT: el 73.81, az 174.4, 121850 lx), k9:
      drone overhead 5/5 found + decoded; shadow ON the payload: found 2-5 m, MISSED 7 and 10 m.

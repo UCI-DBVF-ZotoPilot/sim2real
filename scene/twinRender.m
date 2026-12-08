@@ -41,7 +41,7 @@ W = opts.W; H = opts.H;
 thisR.set('rays per pixel', opts.spp);
 % Overscan: the real optical centre is off-centre (+15, +9 px) and the lens distorts, so ~2% of
 % the real image lies outside a WxH pinhole render. Render a margin at the same focal length;
-% the warp below resamples it onto the real pixel grid (scene/distortion_map.py).
+% the warp below resamples it onto the real pixel grid (python -m s2r.camera.distortion).
 fov0 = thisR.get('fov');                                  % short axis, as the scene was written
 fRender = (H / 2) / tand(fov0 / 2);
 pad = round([W H] / 40);
@@ -79,7 +79,7 @@ end
 
 M = load(fullfile(here, '..', 'assets', 'camera', 'distortion', sprintf('map_%dx%d.mat', W, H)));
 if abs(M.Krender(1, 1) - fRender) > 0.01
-    error('distortion map was made for f = %.2f px, render uses %.2f: rerun distortion_map.py', ...
+    error('distortion map was made for f = %.2f px, render uses %.2f: rerun python -m s2r.camera.distortion', ...
         M.Krender(1, 1), fRender);
 end
 ph = sceneGet(scene, 'photons');
@@ -94,7 +94,7 @@ imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
 
 % Optics: f = 914.7 px * 3 um (calibrated; datasheet EFL 2.8 mm), f/2.8 (Arducam datasheet),
 % measured Gaussian blur at this distance:
-% sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (optics/edge_sharpness.py; extrapolated past 0.8 m).
+% sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (s2r.measure.edge_sharpness; extrapolated past 0.8 m).
 oi = oiCreate('psf');
 oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
 ES = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'optics', 'edge_sharpness', 'summary.json')));
@@ -123,7 +123,7 @@ sensor = sensorSet(sensor, 'size', [H W]);
 sensor = sensorSet(sensor, 'auto exposure', false);
 if opts.toneCurve
     % The B0332 outputs YUY2 only, through an internal tone curve (no raw mode): z = f(s), s = linear
-    % signal above the pedestal (sensor/fit_tone_curve.py, gain 0, GAMMA 100 / CONTRAST 32, VALIDATION
+    % signal above the pedestal (s2r.measure.fit_tone_curve, gain 0, GAMMA 100 / CONTRAST 32, VALIDATION
     % §4). f is measured up to s = 40; it is extended linearly to the gain-0 plateau, 243 DN, which the
     % flats reach by s = 62 (7.8 ms). PLACEHOLDER scale until the outdoor grey card: the model's
     % signal at the swing (full well) maps to s = 62. With the camera's AE (below) the frame's DN
@@ -142,7 +142,7 @@ if isempty(opts.exposure_s)
     rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * (w(2) - w(1)) * ...
         prod(sensorGet(sensor, 'pixel size')) * sensorGet(sensor, 'pixel fill factor');
     if opts.toneCurve && opts.aeTarget > 0
-        % The camera's own AE, MEASURED (sensor/ae_probe.py, 4 indoor scenes, VALIDATION §5): it holds
+        % The camera's own AE, MEASURED (s2r.measure.ae_probe, 4 indoor scenes, VALIDATION §5): it holds
         % the power mean (mean z^2.5)^(1/2.5) of the output frame at ~126 DN (scene-to-scene CV 4%,
         % hysteresis ~5%). Solve for t on the noise-free frame by bisection in log t.
         % AE meters the default-GAMMA output (measured at GAMMA 100 only; at GAMMA 500 the black level
@@ -161,7 +161,7 @@ if isempty(opts.exposure_s)
 end
 sensor = sensorSet(sensor, 'exp time', opts.exposure_s);
 sensor = sensorCompute(sensor, oi);
-% Dark fixed pattern MEASURED on this B0332 (sensor/analyze_dark.py, 80 dark frames at gain 0):
+% Dark fixed pattern MEASURED on this B0332 (s2r.measure.analyze_dark, 80 dark frames at gain 0):
 % 2.1 DN rms, mostly column stripes (1.87 DN) and rows (0.80 DN). ISETCam's DSNU is i.i.d. per
 % pixel and has no row FPN, so the measured map is added here, in volts before quantization, and
 % not to pixels already at the swing (an ADC clips after the offset).

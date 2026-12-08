@@ -1,6 +1,6 @@
 % render_field.m - mock B0332 frames over the DBVF 2026-27 course (RFP v2 Fig. 2).
 %
-% Before running: python scene/write_field_scene.py [--paint white|fluor_orange] [--out field_scene]
+% Before running: python -m s2r.scene.field [--paint white|fluor_orange] [--out field_scene]
 % Run:  matlab -batch "setenv('FIELD','field_scene'); run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\render_field.m')"
 % Settings come from the environment (ieInit clears workspace variables):
 %   FIELD  scene folder under scene/ (default field_scene)
@@ -12,8 +12,8 @@
 % the recipe's from/to/up, piWrite, then piEXR2ISET. The render step is piRenderLocalWin.
 % Absolute radiance: a reflectance-1 plane under the same lights is rendered once; the scene is
 % scaled so that plane would have luminance E/pi, E = clear-sky illuminance at the computed sun
-% elevation (write_field_scene.py). Then twinRender: distortion, defocus blur, OV9281 sensor;
-% scene/mjpeg_stage.py applies the camera's MJPEG tables.
+% elevation (s2r.scene.field). Then twinRender: distortion, defocus blur, OV9281 sensor;
+% s2r.camera.mjpeg applies the camera's MJPEG tables.
 
 ieInit;
 here = fileparts(mfilename('fullpath'));
@@ -25,7 +25,7 @@ VIEWS = getenv('VIEWS');
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 256; end
 meta = jsondecode(fileread(fullfile(work, 'scenes', FIELD, 'scene_meta.json')));
 outRoot = fullfile(work, 'renders', [FIELD getenv('OUTTAG')]);   % OUTTAG: e.g. '_vis' with PBRT_EXE=build\pbrt.exe
-python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 
 ft = 0.3048;
 xH = meta.waypoints_ft.H(1) * ft;
@@ -48,7 +48,7 @@ end
 
 setpref('ISETDocker', 'workDir', fullfile(piRootPath, 'local'));
 
-% Lights from the computed sun position (write_field_scene.py: NOAA, venue, date/time).
+% Lights from the computed sun position (s2r.scene.field: NOAA, venue, date/time).
 el = meta.sun_elevation_deg; az = meta.sun_azimuth_deg;
 sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];   % x east, y north
 % Sun and sky spectra 395-1005 nm (sunSkySpectra.m: solar shape with the 760/940 nm absorption
@@ -100,7 +100,7 @@ for i = 1:size(V, 1)
         'exposure_s', T.exposure_s, 'scene_mean_cd_m2', sceneGet(T.scene, 'mean luminance'), ...
         'radiance_scale', radianceScale, 'bands', numel(sceneGet(T.scene, 'wave')), 'spp', spp);
     fid = fopen(fullfile(outDir, 'view.json'), 'w'); fprintf(fid, '%s', jsonencode(view)); fclose(fid);
-    [st, msg] = system(sprintf('"%s" "%s" "%s"', python, fullfile(here, 'mjpeg_stage.py'), ...
+    [st, msg] = system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, ...
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end

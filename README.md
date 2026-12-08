@@ -10,28 +10,28 @@ B0332 (OV9281), then checks the simulator against real footage. The goal is a ca
 | 1. Lens and intrinsics | focal length, image centre, distortion (ChArUco board) | done (0.086 px RMS) |
 | 2. Noise and response | gain, read noise, black level, tone curve, vignetting (flat and dark frames, uncompressed YUY2) | to do |
 | 3. LED sensitivity | signal per mA for the actual 660 / 850 nm LEDs | to do |
-| 4. Sharpness | PSF from a slanted edge, centre and corners, visible and 850 nm | near range done (`optics/edge_sharpness.py`): σ 0.43 px in focus, flat across the image; flight-distance edge still to shoot |
+| 4. Sharpness | PSF from a slanted edge, centre and corners, visible and 850 nm | near range done (`s2r.measure.edge_sharpness`): σ 0.43 px in focus, flat across the image; flight-distance edge still to shoot |
 | 5. Timing | exposure-to-arrival latency, trigger mode (MCU-timed LED) | to do |
-| 6. Compression | MJPEG quantization tables read from real frames | done (`capture/probe_camera.py` → `assets/camera/mjpeg/b0332_probe.json`): fixed tables, ≈ IJG quality 64, 4:2:2 |
+| 6. Compression | MJPEG quantization tables read from real frames | done (`s2r.measure.probe_camera` → `assets/camera/mjpeg/b0332_probe.json`): fixed tables, ≈ IJG quality 64, 4:2:2 |
 | 7. Validation | real vs simulated known scenes, compared statistically | to do |
 
 ## Setup (Windows)
 
 ```powershell
 py -m venv sim2real\.venv
-sim2real\.venv\Scripts\python -m pip install -r sim2real\requirements.txt
+sim2real\.venv\Scripts\python -m pip install -e sim2real[mesh]
 ```
 
-This folder uses **OpenCV 5.1** (the latest stable release, pinned in `requirements.txt`), with its
+This folder uses **OpenCV 5.1** (the latest stable release, pinned in `pyproject.toml`), with its
 own environment separate from `led_sim`.
 
 ## Step 1: the calibration board
 
 ```powershell
-sim2real\.venv\Scripts\python sim2real\calibration\make_charuco_board.py
+sim2real\.venv\Scripts\python -m s2r.measure.make_charuco_board
 ```
 
-This writes `calibration/board/charuco_8x6_30mm_letter.pdf` (the page to print) and
+This writes `assets/targets/charuco_8x6_30mm_letter.pdf` (the page to print) and
 `charuco_8x6_30mm_letter.json` (the board definition the calibration step loads).
 
 - **The board:** a chessboard of 8 x 6 squares, 30 mm each, with 22 mm ArUco markers
@@ -50,20 +50,20 @@ This writes `calibration/board/charuco_8x6_30mm_letter.pdf` (the page to print) 
    the same factor.
 
 **Shooting.** Lock the lens focus first (focus far away, tape the ring). Then either:
-- **Free capture:** `capture\live_capture.py --index 1 --board <board.json>`, press SPACE per pose.
+- **Free capture:** `python -m s2r.measure.live_capture --index 1 --board <board.json>`, press SPACE per pose.
   Cover the whole image, edges and corners included, with some views tilted 30-45°.
 - **Guided capture** (after a first calibration, for the edges and tilts it missed):
-  `capture\live_capture.py --index 1 --board <board.json> --auto --intrinsics <intrinsics.json>`.
+  `python -m s2r.measure.live_capture --index 1 --board <board.json> --auto --intrinsics <intrinsics.json>`.
   The window gives one step at a time ("step 5 of 36"): move the board into the flashing box, or
   turn it like a door until the bar goes green. It saves on its own when you hold still.
   The preview isn't mirrored, so watch the screen rather than going by left/right.
 
-The iPad board (`make_tablet_board.py`, shown full-screen) works as well as the print and needs
+The iPad board (`s2r.measure.make_tablet_board`, shown full-screen) works as well as the print and needs
 no printer.
 
 **Calibrating:**
 ```powershell
-sim2real\.venv\Scripts\python sim2real\calibration\calibrate.py <capture folder> [more folders] --board <board.json>
+sim2real\.venv\Scripts\python -m s2r.measure.calibrate <capture folder> [more folders] --board <board.json>
 ```
 It removes near-duplicate frames and outliers, fits the standard and the rational distortion
 model, checks on held-out views, and writes `assets/camera/calibration/<name>/intrinsics.json` plus a

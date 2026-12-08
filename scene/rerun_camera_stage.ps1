@@ -24,8 +24,8 @@ foreach ($f in $Fields) {
     if ($LASTEXITCODE -ne 0) { throw "camera stage failed for $f (see $log)" }
     matlab -batch "run('$here\nir_ablation.m')" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "nir_ablation failed for $f (see $log)" }
-    & $py "$here\evaluate_field.py" "$here\..\work\renders\$f" "$here\..\work\renders\${f}_vis" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
-    & $py "$here\compare_nir.py" "$here\..\work\renders\$f" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    & $py -m s2r.eval.field "$here\..\work\renders\$f" "$here\..\work\renders\${f}_vis" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    & $py -m s2r.eval.compare_nir "$here\..\work\renders\$f" 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "compare_nir failed for $f (see $log)" }
     Write-Log "done $f"
 }

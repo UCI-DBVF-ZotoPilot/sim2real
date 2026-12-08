@@ -6,14 +6,14 @@ each file comes from a measurement or a CAD export and is regenerated only on pu
 | path | what | made by |
 |---|---|---|
 | `payload/FullAssembly.STEP` | payload CAD assembly (mm, Y up), SHA-1 `7266d249…` | team CAD export (copied in 2026-12-08) |
-| `payload/meshes/*.ply`, `manifest.json` | one mesh per part, metres, Z up, origin at the bottom-face centre | `scene/step_to_mesh.py` (rebuilds byte-identically from the STEP) |
-| `camera/calibration/combined/intrinsics.json` | K + Brown-Conrady distortion, 1280x800, 0.086 px RMS | `calibration/calibrate.py` |
-| `camera/distortion/map_<W>x<H>.mat` | per-pixel warp from the centred pinhole render to the real image | `scene/distortion_map.py` (from the intrinsics) |
-| `camera/optics/edge_sharpness/` | lens blur vs distance (`summary.json` is read by the twin) | `optics/edge_sharpness.py` |
-| `camera/sensor/tone_curve.json` | tone curve, black level and gain law | `sensor/fit_tone_curve.py` |
-| `camera/sensor/dark_fpn.mat`, `dark.json` | dark level and fixed-pattern noise | `sensor/analyze_dark.py` |
+| `payload/meshes/*.ply`, `manifest.json` | one mesh per part, metres, Z up, origin at the bottom-face centre | `s2r.scene.step_mesh` (rebuilds byte-identically from the STEP) |
+| `camera/calibration/combined/intrinsics.json` | K + Brown-Conrady distortion, 1280x800, 0.086 px RMS | `s2r.measure.calibrate` |
+| `camera/distortion/map_<W>x<H>.mat` | per-pixel warp from the centred pinhole render to the real image | `s2r.camera.distortion` (from the intrinsics) |
+| `camera/optics/edge_sharpness/` | lens blur vs distance (`summary.json` is read by the twin) | `s2r.measure.edge_sharpness` |
+| `camera/sensor/tone_curve.json` | tone curve, black level and gain law | `s2r.measure.fit_tone_curve` |
+| `camera/sensor/dark_fpn.mat`, `dark.json` | dark level and fixed-pattern noise | `s2r.measure.analyze_dark` |
 | `camera/sensor/flat.json`, `response.json`, `tone_probe.json`, `ae_scenes.json` | photon transfer, linearity, tone and auto-exposure probes | `sensor/*.py` |
-| `camera/mjpeg/b0332_probe.json` | the camera's MJPEG quantisation tables | `capture/probe_camera.py` |
+| `camera/mjpeg/b0332_probe.json` | the camera's MJPEG quantisation tables | `s2r.measure.probe_camera` |
 | `spectra/astm_g173/ASTMG173.csv` | ASTM G173 reference solar spectra (pvlib's copy) | external |
 
 To change an input, rerun its tool (outputs default to these paths), then run

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s2r"
+version = "0.1.0"
+description = "sim2real: digital twin of the Arducam B0332 (OV9281) over the DBVF payload"
+requires-python = ">=3.12"
+# Tested pins (2026-12-06/07, Python 3.14.7, numpy 2.5.5). Install: pip install -e .
+dependencies = [
+    "opencv-python==5.1.0.95",
+    "numpy",
+    "pillow",
+    "av",
+    "scipy",
+    "prosail==2.0.5",        # PROSPECT-D leaf optics (scene/sward.py); pure Python + numba
+    "numba==0.68.1",
+    "trimesh==5.2.2",        # ray casting (scene/paint.py, eval/hole_visibility.py)
+    "embreex==4.4.0.post1",  # Intel Embree for trimesh rays; cp314 win_amd64 wheel
+    "matplotlib==3.11.2",    # measure/analyze_flat.py plots
+]
+
+[project.optional-dependencies]
+mesh = ["gmsh==4.15.2"]            # scene/step_mesh.py (STEP -> PLY)
+
+[tool.setuptools.packages.find]
+where = ["python"]

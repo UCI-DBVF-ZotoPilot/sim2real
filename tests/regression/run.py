@@ -4,13 +4,13 @@
     .venv/Scripts/python.exe tests/regression/run.py check  [--matlab]
 
 Cases (inputs frozen in tests/regression/data, goldens in tests/regression/golden):
-  G1  evaluate_payload.py + decode_id2.py on 11 frozen frames (hits, misses, a misread, extremes):
+  G1  s2r.eval.payload + s2r.eval.decode_id on 11 frozen frames (hits, misses, a misread, extremes):
       every number in payload_eval.json / id_decode2.json must match (deterministic CPU code).
-  G3  payload_into_field.py (layout A k9 + floor + drone) and write_pbrt_scene.py with fixed arguments:
+  G3  s2r.scene.payload_field (layout A k9 + floor + drone) and s2r.scene.payload_ground, fixed arguments:
       the written .pbrt text and paint textures must be identical.
-  G4  lint_pbrt_gpu.py on the G3 scene: same report (paths stripped).
-  G5  write_field_scene.py (with sward.py + paint.py), blades and flat: every written file identical.
-  G6  evaluate_field.py on three frozen paint_base views: eval.json numbers and summary.md identical.
+  G4  s2r.render.lint on the G3 scene: same report (paths stripped).
+  G5  s2r.scene.field (with sward + paint), blades and flat: every written file identical.
+  G6  s2r.eval.field on three frozen paint_base views: eval.json numbers and summary.md identical.
   G2  (--matlab) twinRender camera-only on a frozen radiance.exr with a fixed RNG: 2_sensor_dn.png and
       3_mjpeg.png byte-identical, exposure identical. Needs MATLAB + ISET3d; ~1-2 min.
 Never touches the GPU. Temporary output goes to tests/regression/_out (deleted at the start of each run).
@@ -52,8 +52,8 @@ def sha(p):
 def g1():
     frames = OUT / "frames"
     shutil.copytree(DATA / "frames", frames)
-    run([PY, ROOT / "scene/evaluate_payload.py", frames, "--scene", DATA / "meta"])
-    run([PY, ROOT / "scene/decode_id2.py", frames, "--ks", "5,7,9"])
+    run([PY, "-m", "s2r.eval.payload", frames, "--scene", DATA / "meta"])
+    run([PY, "-m", "s2r.eval.decode_id", frames, "--ks", "5,7,9"])
     res = {}
     for d in sorted(frames.iterdir()):
         for f in ("payload_eval.json", "id_decode2.json"):
@@ -64,8 +64,8 @@ def g1():
 
 def g3():
     res = {}
-    # payload_into_field.py takes a plain scene name under work/scenes (it names the main file after it)
-    run([PY, ROOT / "scene/payload_into_field.py", "--out", REG_SCENE.name, "--yaw-deg", "33", "--lift-m", "0.03",
+    # s2r.scene.payload_field takes a plain scene name under work/scenes (it names the main file after it)
+    run([PY, "-m", "s2r.scene.payload_field", "--out", REG_SCENE.name, "--yaw-deg", "33", "--lift-m", "0.03",
          "--rings", "0.055:0.075,0.095:0.125,0.130:0.148@k9", "--floor", "0:0.005,0.010:0.025",
          "--drone", "30.0", "0.5", "10"])
     s = REG_SCENE
@@ -73,7 +73,7 @@ def g3():
         res[f"payload_into_field/{f}"] = sha(s / f)
     meta = json.loads((s / "scene_meta.json").read_text())
     res["payload_into_field/meta.payload"] = meta["payload"]
-    run([PY, ROOT / "scene/write_pbrt_scene.py", "--height-m", "9.144", "--offset-m", "0.5", "-0.3",
+    run([PY, "-m", "s2r.scene.payload_ground", "--height-m", "9.144", "--offset-m", "0.5", "-0.3",
          "--yaw-deg", "20", "--spp", "64", "--out", OUT / "payload_scene"])
     for f in sorted((OUT / "payload_scene").rglob("*")):
         if f.is_file() and f.suffix in (".pbrt", ".png", ".json"):
@@ -83,16 +83,16 @@ def g3():
 
 def g4():
     env = dict(os.environ, PBRT_MAX_SAMPLES="524288")
-    txt = run([PY, ROOT / "scene/lint_pbrt_gpu.py", REG_SCENE / f"{REG_SCENE.name}.pbrt"], env=env)
+    txt = run([PY, "-m", "s2r.render.lint", REG_SCENE / f"{REG_SCENE.name}.pbrt"], env=env)
     return {"lint": [ln.replace(str(REG_SCENE), "<SCENE>") for ln in txt.splitlines()]}
 
 
 def g5():
-    """write_field_scene.py (and sward.py, paint.py through it): blades and flat, default seed."""
+    """s2r.scene.field (and sward, paint through it): blades and flat, default seed."""
     res = {}
     for grass in ("blades", "flat"):
         d = OUT / "scenes" / f"regfield_{grass}"
-        run([PY, ROOT / "scene/write_field_scene.py", "--grass", grass, "--out", d])
+        run([PY, "-m", "s2r.scene.field", "--grass", grass, "--out", d])
         for top in (d, d.with_name(d.name + "_whiteref")):
             for f in sorted(top.rglob("*")):
                 if f.is_file():
@@ -101,10 +101,10 @@ def g5():
 
 
 def g6():
-    """evaluate_field.py on three frozen paint_base views."""
+    """s2r.eval.field on three frozen paint_base views."""
     fields = OUT / "field_renders"
     shutil.copytree(DATA / "field" / "renders", fields)
-    run([PY, ROOT / "scene/evaluate_field.py", fields / "paint_base", "--scene-dir", DATA / "field" / "scenes"])
+    run([PY, "-m", "s2r.eval.field", fields / "paint_base", "--scene-dir", DATA / "field" / "scenes"])
     res = {f"{v.name}/eval.json": json.loads((v / "eval.json").read_text())
            for v in sorted((fields / "paint_base").iterdir()) if v.is_dir()}
     res["summary.md"] = (fields / "paint_base" / "summary.md").read_text().splitlines()

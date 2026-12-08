@@ -4,8 +4,8 @@
 % render_field.m with the NIR build), runs the same twin chain on the same render cut to bands
 % <= 700 nm. That is exactly what the visible-only pbrt build gives for the same light paths (band
 % k's radiance doesn't depend on other bands), without a second render. Output:
-% renders/<FIELD>_vis/<view>/. Then: python scene/evaluate_field.py renders/<FIELD> renders/<FIELD>_vis
-% and python scene/compare_nir.py renders/<FIELD>.
+% renders/<FIELD>_vis/<view>/. Then: python -m s2r.eval.field renders/<FIELD> renders/<FIELD>_vis
+% and python -m s2r.eval.compare_nir renders/<FIELD>.
 %
 % Run: matlab -batch "setenv('FIELD','field_nir_base'); run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\nir_ablation.m')"
 % FIELD (default field_nir_base); VIEWS (comma list, default all rendered views).
@@ -16,7 +16,7 @@ work = fullfile(here, '..', 'work');                 % generated scenes + render
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
 FIELD = getenv('FIELD'); if isempty(FIELD), FIELD = 'field_nir_base'; end
 VIEWS = getenv('VIEWS');
-python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 src = fullfile(work, 'renders', FIELD);
 thisR = piRead(fullfile(work, 'scenes', FIELD, [FIELD '.pbrt']), 'exporter', 'Copy');
 
@@ -46,6 +46,6 @@ for i = 1:numel(d)
         'exposure_s', T.exposure_s, 'scene_mean_cd_m2', sceneGet(T.scene, 'mean luminance'), ...
         'radiance_scale', view.radiance_scale, 'bands', 31, 'spp', view.spp, 'nir_share_full', nirShare);
     fid = fopen(fullfile(outDir, 'view.json'), 'w'); fprintf(fid, '%s', jsonencode(vv)); fclose(fid);
-    [st, msg] = system(sprintf('"%s" "%s" "%s"', python, fullfile(here, 'mjpeg_stage.py'), fullfile(outDir, '2_sensor_dn.png')));
+    [st, msg] = system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end

@@ -1,5 +1,5 @@
 {
- "blades/regfield_blades/field_world.pbrt": "0e7349cb8092802165e882b032c01ec7161eb70f0ab4e6df4a32fb9e353a7297",
+ "blades/regfield_blades/field_world.pbrt": "c43e0c1f2c1099420b03f202818fa7fae221d594aa6c481712def391e74cc230",
  "blades/regfield_blades/geometry/grass_dandelion_m0_blade0.ply": "64ce0b7c25bea7dedc999aa42f7ff7565e7fd3228b48de8fdd1f6bdc9ab5482e",
  "blades/regfield_blades/geometry/grass_dandelion_m0_blade1.ply": "8538df3c30c1b83a2d7fef9e9287fff290ffc699b9df95b78167f046bc71356f",
  "blades/regfield_blades/geometry/grass_dandelion_m0_blade2.ply": "e92122b73d2d3cd713dcabb490f8595919d78cec117098e477f580dd5452847a",
@@ -473,7 +473,7 @@
  "blades/regfield_blades/textures/paint_q_tall_live.png": "752999a820aaa76c9b271c8717fae437d5ac8a59821d39a26824e4bc23c12ae7",
  "blades/regfield_blades/textures/paint_white.png": "16dea80701b1a3eb054e5146eab41d00a497abccfb1dd8e63da8e1e0b086757f",
  "blades/regfield_blades_whiteref/regfield_blades_whiteref.pbrt": "b13fd44453cfb2555ac9764c160bc524cf85896843370368bdb0f597a83157c0",
- "flat/regfield_flat/field_world.pbrt": "a75f0fac0a0a29b92dc2475a71e7adeb65ed6b84afa4ea4052fe41075e65fb6a",
+ "flat/regfield_flat/field_world.pbrt": "e961b60f5f4c38df67f64907fdb50f3a400a1b35bc82c6fc0255fc98ae18bac7",
  "flat/regfield_flat/regfield_flat.pbrt": "3ae0a43ae2ccf64b89fc4482ef51fda5129129b9d8f03e05a2e9c34fd92a764d",
  "flat/regfield_flat/scene_meta.json": "1d5c665d01ec212ab7a52048bfe6e781cec4d239a07815e51335cd6586e92ca8",
  "flat/regfield_flat/textures/ground_blade.png": "215a7f6c250dc4745ccaeaf9454c9e34964bc2c17914560cfdf50831ddc56f16",

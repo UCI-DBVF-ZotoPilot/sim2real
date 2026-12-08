@@ -1,8 +1,8 @@
 % payload_pose_sweep.m - the ringed payload seen from many poses: camera always straight down,
 % heights 2-15 m, payload anywhere in the frame (up to ~40 deg off nadir at the corners), random
-% yaw. Each pose: write_pbrt_scene.py -> pbrt (GPU at >= 80 spp) -> twinRender (measured tone curve
+% yaw. Each pose: s2r.scene.payload_ground -> pbrt (GPU at >= 80 spp) -> twinRender (measured tone curve
 % + AE) -> MJPEG. One render at a time; resumable (finished poses are skipped).
-% Score with:  .venv/Scripts/python.exe scene/evaluate_payload.py scene/renders/payload_pose
+% Score with:  .venv/Scripts/python.exe -m s2r.eval.payload scene/renders/payload_pose
 %
 %   matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\payload_pose_sweep.m')"
 % env: SPP (128), POSES ("all" or e.g. "1,2" for a small first test)
@@ -11,7 +11,7 @@ ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
-python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 spp = str2double(getenv('SPP')); if isnan(spp), spp = 128; end
 sceneName = 'payload_pose';
 cal = jsondecode(fileread(fullfile(here, '..', 'assets', 'camera', 'calibration', 'combined', 'intrinsics.json')));
@@ -44,9 +44,9 @@ for i = idx
     rpx = 0.23 * fx / (h - zTop);                            % bottom-plate radius in px (upper bound)
     px = u * (W / 2 - rpx - 10); py = v * (H / 2 - rpx - 10);
     off = [px py] * (h - zTop) / fx;
-    [st, msg] = system(sprintf('"%s" "%s" --height-m %.4f --offset-m %.5f %.5f --yaw-deg %.2f --spp %d --out "%s"', ...
-        python, fullfile(here, 'write_pbrt_scene.py'), h, off(1), off(2), yaw, spp, fullfile(here, sceneName)));
-    if st ~= 0, error('write_pbrt_scene failed: %s', msg); end
+    [st, msg] = system(sprintf('"%s" -m s2r.scene.payload_ground --height-m %.4f --offset-m %.5f %.5f --yaw-deg %.2f --spp %d --out "%s"', ...
+        python, h, off(1), off(2), yaw, spp, fullfile(work, 'scenes', sceneName)));
+    if st ~= 0, error('s2r.scene.payload_ground failed: %s', msg); end
     thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'exporter', 'Copy');
     thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
     thisR.lights = {piLightCreate('sun', 'type', 'distant', 'spd', sunSpd, 'specscale', 1, ...
@@ -58,7 +58,7 @@ for i = idx
     fid = fopen(fullfile(outDir, 'pose.json'), 'w');
     fprintf(fid, '%s', jsonencode(struct('height_m', h, 'offset_m', off, 'yaw_deg', yaw, 'u', u, 'v', v, ...
         'off_nadir_deg', atand(norm(off) / (h - zTop)), 'exposure_s', T.exposure_s, 'spp', spp))); fclose(fid);
-    [st, msg] = system(sprintf('"%s" "%s" "%s"', python, fullfile(here, 'mjpeg_stage.py'), ...
+    [st, msg] = system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, ...
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end

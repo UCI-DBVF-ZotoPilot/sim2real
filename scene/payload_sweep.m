@@ -1,6 +1,6 @@
 % payload_sweep.m - camera-tuning tolerance of the ringed payload: re-run ONLY the camera model on the
 % saved payload render (renders/payload_scene/radiance.exr; no pbrt, no GPU) across the extremes of
-% the B0332's settings, then the MJPEG stage. Score with evaluate_payload.py.
+% the B0332's settings, then the MJPEG stage. Score with s2r.eval.payload.
 %
 %   matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\payload_sweep.m')"
 %
@@ -21,7 +21,7 @@ thisR = piRead(fullfile(work, 'scenes', sceneName, [sceneName '.pbrt']), 'export
 thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
 meta = jsondecode(fileread(fullfile(work, 'scenes', sceneName, 'scene_meta.json')));
 exr = fullfile(work, 'renders', sceneName, 'radiance.exr');
-python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 V = { ...
     'base',            {};
     'ae_050',          {'aeTarget', 50};
@@ -46,7 +46,7 @@ for i = 1:size(V, 1)
     fid = fopen(fullfile(outDir, 'variant.json'), 'w');
     fprintf(fid, '%s', jsonencode(struct('name', V{i, 1}, 'exposure_s', T.exposure_s, ...
         'opts', {V{i, 2}}))); fclose(fid);
-    [st, msg] = system(sprintf('"%s" "%s" "%s"', python, fullfile(here, 'mjpeg_stage.py'), ...
+    [st, msg] = system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, ...
         fullfile(outDir, '2_sensor_dn.png')));
     if st ~= 0, warning('mjpeg stage failed: %s', msg); end
 end

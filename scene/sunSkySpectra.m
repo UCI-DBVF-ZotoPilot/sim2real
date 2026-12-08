@@ -14,7 +14,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 %     Rayleigh (lambda^-4) mixed with aerosol scattering (Angstrom exponent ~1.3), 60/40 at 550 nm.
 %     BOUNDED: G173 has no clean diffuse-horizontal spectrum; its global-minus-direct (which also
 %     holds ground reflection) caps the sky's NIR at ~2.4x this shape, i.e. at most +8% on the
-%     total NIR signal from grass (the sky is ~18% of the light). scene/field/compare_sun_g173.py.
+%     total NIR signal from grass (the sky is ~18% of the light). scene/field/s2r.eval.sun_g173.
 % Absolute levels come from the white-reference calibration (render_field.m) or meanLuminance;
 % pbrt normalises each light photometrically. piLightSet needs evenly spaced wavelengths.
 

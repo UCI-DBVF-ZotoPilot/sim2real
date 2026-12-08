@@ -9,3 +9,4 @@ tests/regression/_out/
 vision/
 # machine-specific settings
 config/*.local.json
+*.egg-info/

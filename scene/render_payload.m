@@ -1,7 +1,7 @@
 % render_payload.m - render the payload scene with ISET3d (PBRT-v4: native Windows build, GPU or CPU), then run it
 % through the OV9281 twin (ISETCam optics + sensor). Writes results to scene/renders/<scene>/.
 %
-% Before running: python scene/write_pbrt_scene.py [--height-m ...]  (writes payload_scene/)
+% Before running: python -m s2r.scene.payload_ground [--height-m ...]  (writes payload_scene/)
 % Run:  matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\render_payload.m')"
 %
 % Lighting: sun (distant light) at 50 deg elevation plus a uniform sky (infinite light) giving ~18%

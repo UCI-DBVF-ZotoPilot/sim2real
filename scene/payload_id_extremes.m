@@ -1,7 +1,7 @@
 % payload_id_extremes.m - camera-tuning extremes on the ID-coded payload over grass: re-run ONLY the camera
 % model (no pbrt, no GPU) on each saved render in renders/payload_idx_A*/h*/radiance.exr (written by
 % payload_grass_sweep.m), with the same variants as payload_sweep.m. Output:
-% renders/payload_idx_extremes/<design>_<pose>_<variant>/ ; score with evaluate_payload.py + decode_id2.py.
+% renders/payload_idx_extremes/<design>_<pose>_<variant>/ ; score with s2r.eval.payload + s2r.eval.decode_id.
 %
 %   matlab -batch "run('%USERPROFILE%\projects\dbvf_studies\sim2real\scene\payload_id_extremes.m')"
 
@@ -9,7 +9,7 @@ ieInit;
 here = fileparts(mfilename('fullpath'));
 work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
 addpath(fullfile(here, '..', 'sensor'), fullfile(here, '..', 'matlab'));
-python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+python = s2r.config().python;                         % venv with the s2r package (pip install -e .)
 sceneName = 'payload_grass';
 zTop = 0.405 + 0.03;
 V = { ...
@@ -46,7 +46,7 @@ for j = 1:numel(D)
             V{i, 2}{:});
         P2 = P; P2.variant = V{i, 1}; P2.exposure_s = T.exposure_s;
         fid = fopen(fullfile(outDir, 'pose.json'), 'w'); fprintf(fid, '%s', jsonencode(P2)); fclose(fid);
-        [st, msg] = system(sprintf('"%s" "%s" "%s"', python, fullfile(here, 'mjpeg_stage.py'), ...
+        [st, msg] = system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, ...
             fullfile(outDir, '2_sensor_dn.png')));
         if st ~= 0, warning('mjpeg stage failed: %s', msg); end
     end

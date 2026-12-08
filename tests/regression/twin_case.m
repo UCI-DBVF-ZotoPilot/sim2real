@@ -17,5 +17,5 @@ T = twinRender(thisR, outDir, 'W', 1280, 'H', 800, 'distance_m', P.height_m - 0.
     'radianceScale', P.radiance_scale, 'exr', fullfile(here, 'data', 'twin', 'radiance.exr'));
 fid = fopen(fullfile(outDir, 'twin.json'), 'w');
 fprintf(fid, '%s', jsonencode(struct('exposure_s', T.exposure_s, 'sigma_px', T.sigma_px))); fclose(fid);
-python = fullfile(root, '.venv', 'Scripts', 'python.exe');
-system(sprintf('"%s" "%s" "%s"', python, fullfile(root, 'scene', 'mjpeg_stage.py'), fullfile(outDir, '2_sensor_dn.png')));
+python = s2r.config().python;
+system(sprintf('"%s" -m s2r.camera.mjpeg "%s"', python, fullfile(outDir, '2_sensor_dn.png')));

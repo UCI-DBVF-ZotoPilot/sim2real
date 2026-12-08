@@ -17,7 +17,7 @@ function exrFile = piRenderLocalWin(thisR)
 %   * Docker (PBRT_EXE=docker, or no exe): image/device from the ISETDocker prefs, /scene mount.
 % Call piWrite(thisR) first; read the result with readRadianceEXR.
 %
-% GPU safety (every launch): lint_pbrt_gpu.py on the written scene (allowlisted features only,
+% GPU safety (every launch): s2r.render.lint on the written scene (allowlisted features only,
 % memory/time budgets) -> gpu_preflight.ps1 for GPU runs (no other pbrt, nvidia-smi responsive,
 % no driver errors since boot, free VRAM) -> pbrt with PBRT_MAX_SAMPLES -> peak VRAM logged.
 % There is deliberately no timeout or kill: never terminate a GPU pbrt (see RESUME.md).
@@ -44,18 +44,18 @@ if ~isempty(exe)
     python = cfg.python;
     % GPU-safety gates (sim2real/RESUME.md "GPU safety"). Every launch, CPU or GPU:
     %  1. lint the exact file pbrt will read: allowlisted features only, known crashers, spectral
-    %     range, memory/time budgets (scene/lint_pbrt_gpu.py)
+    %     range, memory/time budgets (python/s2r/render/lint.py)
     %  2. cap pbrt's wavefront queues (PBRT_MAX_SAMPLES; our patch) so memory stays in budget
     % pbrt's own default (1M wavefront slots); the lint refuses scenes whose estimate exceeds the
     % 12.8 GiB budget (user 2026-12-07; was 524288 under a 9.6 GiB budget). Env overrides.
     maxSamples = str2double(getenv('PBRT_MAX_SAMPLES')); if isnan(maxSamples), maxSamples = 1048576; end
-    [st, out] = system(sprintf('"%s" "%s" "%s" --bands %d --max-samples %d', python, ...
-        fullfile(here, 'lint_pbrt_gpu.py'), fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+    [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
+        fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
     safe = sscanf(regexp(out, 'set PBRT_MAX_SAMPLES <= \d+', 'match', 'once'), 'set PBRT_MAX_SAMPLES <= %d');
     if st ~= 0 && ~isempty(safe) && isempty(getenv('PBRT_MAX_SAMPLES'))
         maxSamples = safe;                                  % largest cap the lint accepts for this scene
-        [st, out] = system(sprintf('"%s" "%s" "%s" --bands %d --max-samples %d', python, ...
-            fullfile(here, 'lint_pbrt_gpu.py'), fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+        [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
+            fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
     end
     fprintf('[lint] %s', out);
     if st ~= 0, error('piRenderLocalWin: GPU-safety lint failed, not rendering (see [lint] above)'); end
