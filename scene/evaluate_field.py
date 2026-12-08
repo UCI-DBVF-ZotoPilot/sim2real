@@ -15,12 +15,12 @@ Writes eval.json and overlay.png per view, and <field>/summary.md + contact_shee
 The overlay doubles as a check of the whole chain (pose, distortion warp): the drawn rings must
 sit on the painted ones.
 
-usage: evaluate_field.py work/renders/field_scene [more fields]
+usage: evaluate_field.py work/renders/field_scene [more fields] [--scene-dir work/scenes]
 """
+import argparse
 import re
 import json
 import math
-import sys
 from pathlib import Path
 
 import cv2
@@ -103,13 +103,17 @@ def polyline_normals(uv):
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("fields", nargs="+", type=Path, help="render folders, one per field scene")
+    ap.add_argument("--scene-dir", type=Path, default=SCENES, help="where the field scene folders live")
+    a = ap.parse_args()
     cal = json.loads((ROOT / "assets/camera/calibration/combined/intrinsics.json").read_text())
     K = np.array(cal["camera_matrix"], float)
     dist = np.array(cal["dist_coeffs"], float).ravel()
     font = ImageFont.load_default()
-    for field in map(Path, sys.argv[1:]):
+    for field in a.fields:
         scene_name = re.sub(r"_(vis|lin|smoke|tone_oldAE)$", "", field.name)   # OUTTAG / comparison suffixes
-        meta = json.loads((SCENES / scene_name / "scene_meta.json").read_text())
+        meta = json.loads((a.scene_dir / scene_name / "scene_meta.json").read_text())
         line_w = meta["course"]["ring_line_width_in"] * 0.0254
         zone_w = meta["course"]["line_width_in"] * 0.0254
         rows, thumbs = [], []

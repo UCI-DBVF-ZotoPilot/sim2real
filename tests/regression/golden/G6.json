@@ -1,0 +1,179 @@
+{
+ "ABC_30ft/eval.json": {
+  "cm_per_px": 0.9996305720462044,
+  "distance_m": 9.144,
+  "rings": {
+   "A": {
+    "cnr": 2.138676874883438,
+    "contrast_dn": 18.0,
+    "detection": {
+     "centre_err_cm": 5.906812481431545,
+     "centre_err_px": 5.908995429522061,
+     "found": true,
+     "radius_err_px": 10.029861450195312
+    },
+    "expected_radius_px": 107.37014295017286,
+    "grass_dn": 127.0,
+    "line_width_px": 7.622816081347091,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 145.0
+   },
+   "B": {
+    "cnr": 3.864710949791516,
+    "contrast_dn": 29.0,
+    "detection": {
+     "centre_err_cm": 4.726389713291161,
+     "centre_err_px": 4.728136419053719,
+     "found": true,
+     "radius_err_px": 2.2604904174804688
+    },
+    "expected_radius_px": 76.23950916086,
+    "grass_dn": 124.0,
+    "line_width_px": 7.622816081347091,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 153.0
+   },
+   "C": {
+    "cnr": 2.4433698107924338,
+    "contrast_dn": 21.0,
+    "detection": {
+     "centre_err_cm": 9.648346949919514,
+     "centre_err_px": 9.65191263625494,
+     "found": true,
+     "radius_err_px": -1.0723075866699219
+    },
+    "expected_radius_px": 46.07230688433198,
+    "grass_dn": 123.0,
+    "line_width_px": 7.622816081347091,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 144.0
+   }
+  },
+  "view": "ABC_30ft",
+  "zone_lines": {
+   "D_E": {
+    "cnr": 2.191638529927755,
+    "contrast_dn": 20.5,
+    "grass_dn": 124.0,
+    "line_width_px": 7.622816081347091,
+    "n": 1110,
+    "paint_clipped": 0.0,
+    "paint_dn": 144.5
+   }
+  }
+ },
+ "D_approach_tilt20/eval.json": {
+  "cm_per_px": 1.063784635458952,
+  "distance_m": 9.730841551519742,
+  "rings": {
+   "A": {
+    "cnr": 1.9041640030255254,
+    "contrast_dn": 10.0,
+    "detection": {
+     "centre_err_cm": 10.616446508900587,
+     "centre_err_px": 9.979883291245601,
+     "found": true,
+     "radius_err_px": 7.166160583496094
+    },
+    "expected_radius_px": 86.53383727344982,
+    "grass_dn": 132.0,
+    "line_width_px": 7.163104021250015,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 142.0
+   },
+   "B": {
+    "cnr": 2.8498977185031196,
+    "contrast_dn": 16.0,
+    "detection": {
+     "centre_err_cm": 22.70181255941723,
+     "centre_err_px": 21.340609558271083,
+     "found": true,
+     "radius_err_px": 8.136032104492188
+    },
+    "expected_radius_px": 61.363968549112855,
+    "grass_dn": 127.0,
+    "line_width_px": 7.163104021250015,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 143.0
+   },
+   "C": {
+    "cnr": 2.4678617936933027,
+    "contrast_dn": 16.0,
+    "detection": {
+     "centre_err_cm": 5.460534142280598,
+     "centre_err_px": 5.133119957052907,
+     "found": true,
+     "radius_err_px": 0.19471359252929688
+    },
+    "expected_radius_px": 37.00528752406525,
+    "grass_dn": 124.0,
+    "line_width_px": 7.163104021250015,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 140.0
+   }
+  },
+  "view": "D_approach_tilt20",
+  "zone_lines": {
+   "D_E": {
+    "cnr": 1.264409452907042,
+    "contrast_dn": 12.0,
+    "grass_dn": 127.0,
+    "line_width_px": 7.163104021250015,
+    "n": 1230,
+    "paint_clipped": 0.0,
+    "paint_dn": 139.0
+   }
+  }
+ },
+ "H_30ft/eval.json": {
+  "cm_per_px": 0.9996305720462044,
+  "distance_m": 9.144,
+  "rings": {
+   "H": {
+    "cnr": 0.9374779887798989,
+    "contrast_dn": 10.0,
+    "detection": {
+     "centre_err_cm": 61.33678778677806,
+     "centre_err_px": 61.35945568493776,
+     "found": true,
+     "radius_err_px": 55.021484375
+    },
+    "expected_radius_px": 229.1785261936725,
+    "grass_dn": 124.0,
+    "line_width_px": 7.622816081347091,
+    "n": 1800,
+    "paint_clipped": 0.0,
+    "paint_dn": 134.0
+   }
+  },
+  "view": "H_30ft",
+  "zone_lines": {}
+ },
+ "summary.md": [
+  "# paint_base: mock-frame evaluation",
+  "",
+  "Paint: rings white, zones white; sun el 46.6 deg, 86 klx.",
+  "",
+  "Field state: {\"grass_dry_fraction\": 0.18, \"dry_scale_m\": 6.0, \"mustard_fraction\": 0.08, \"mustard_scale_m\": 5.0, \"tall_fraction\": 0.05, \"tall_scale_m\": 2.0, \"dandelion_fraction\": 0.1, \"dandelion_scale_m\": 8.0, \"dandelion_density\": 0.35, \"noodles\": 0, \"sward\": {\"mow_height_m\": 0.064, \"days_since_mow\": 3.0, \"growth_m_per_day\": 0.005, \"shoots_per_m2\": 9000, \"leaves_per_shoot\": 2.5, \"species\": {\"kbg\": 0.6, \"prg\": 0.3, \"tf\": 0.1}, \"clump\": 0.3, \"lean_deg\": [8.0, 50.0], \"droop\": 0.8, \"folded_fraction\": 0.08, \"lane_dir\": \"ns\", \"lane_width_m\": 1.5, \"lane_spread_deg\": 70.0, \"cab_mean\": 42.0, \"cab_sd\": 8.0, \"cw_mean\": 0.013, \"n_green_variants\": 6, \"clippings_per_m2\": 600.0, \"tile_variants\": 5}, \"paint\": {\"method\": \"can\", \"passes\": 1, \"width_scale\": 1.0, \"wobble_amp_m\": 0.012, \"wobble_wl_m\": 1.5, \"speed_cv\": 0.25, \"gaps_per_m\": 0.04, \"drips_per_m\": 0.3, \"overspray\": 0.08, \"overspray_sigma_m\": 0.05, \"edge_sigma_m\": 0.005, \"dwell\": 0.5, \"ring_overlap_m\": 0.15, \"coat_k\": 2.3, \"fade\": 0.05, \"age_days\": 1.0, \"mowed_after\": false, \"mow_residual\": 0.25, \"nozzle_cone_deg\": 15.0}}",
+  "",
+  "Grass tiles: {\"full\": 62386, \"tall\": 7114, \"mustard\": 6946, \"sparse\": 1670, \"dandelion\": 5084}; pool noodles: 0",
+  "",
+  "| view | mark | radius px | line px | paint / grass DN | CNR | paint clipped | Hough detection |",
+  "|---|---|---|---|---|---|---|---|",
+  "| ABC_30ft | ring A | 107 | 7.6 | 145 / 127 | 2.1 | 0% | yes, 5.9 px = 5.9 cm |",
+  "| ABC_30ft | ring B | 76 | 7.6 | 153 / 124 | 3.9 | 0% | yes, 4.7 px = 4.7 cm |",
+  "| ABC_30ft | ring C | 46 | 7.6 | 144 / 123 | 2.4 | 0% | yes, 9.7 px = 9.6 cm |",
+  "| ABC_30ft | line D_E | - | 7.6 | 144 / 124 | 2.2 | 0% | - |",
+  "| D_approach_tilt20 | ring A | 87 | 7.2 | 142 / 132 | 1.9 | 0% | yes, 10.0 px = 10.6 cm |",
+  "| D_approach_tilt20 | ring B | 61 | 7.2 | 143 / 127 | 2.8 | 0% | yes, 21.3 px = 22.7 cm |",
+  "| D_approach_tilt20 | ring C | 37 | 7.2 | 140 / 124 | 2.5 | 0% | yes, 5.1 px = 5.5 cm |",
+  "| D_approach_tilt20 | line D_E | - | 7.2 | 139 / 127 | 1.3 | 0% | - |",
+  "| H_30ft | ring H | 229 | 7.6 | 134 / 124 | 0.9 | 0% | yes, 61.4 px = 61.3 cm |"
+ ]
+}

@@ -1,0 +1,319 @@
+{
+  "course": {
+    "paint_zone": "white",
+    "paint_ring": "white",
+    "line_width_in": 3.0,
+    "ring_line_width_in": 3.0,
+    "letters": false,
+    "grass_dry_fraction": 0.18,
+    "gravel_track": true
+  },
+  "zones_ft": {
+    "D": [
+      -79,
+      5
+    ],
+    "L": [
+      150,
+      200
+    ],
+    "S": [
+      250,
+      300
+    ]
+  },
+  "zone_half_height_ft": 37.5,
+  "waypoints_ft": {
+    "A": [
+      0,
+      10,
+      7
+    ],
+    "B": [
+      0,
+      0,
+      5
+    ],
+    "C": [
+      0,
+      -10,
+      3
+    ],
+    "H": [
+      275,
+      0,
+      15
+    ]
+  },
+  "gz_ft": [
+    0,
+    65
+  ],
+  "frame": "metres; x east, y north, z up; origin = centre of waypoint B",
+  "local_time_edt": "2027-04-07 11:00",
+  "site_latlon": [
+    39.567,
+    -76.25
+  ],
+  "sun_elevation_deg": 46.63772307868914,
+  "sun_azimuth_deg": 130.39477254215922,
+  "sky_fraction": 0.18,
+  "illuminance_lux": 86015.40863700764,
+  "direct_horizontal_lux": 72894.41409915902,
+  "field": {
+    "grass_dry_fraction": 0.18,
+    "dry_scale_m": 6.0,
+    "mustard_fraction": 0.08,
+    "mustard_scale_m": 5.0,
+    "tall_fraction": 0.05,
+    "tall_scale_m": 2.0,
+    "dandelion_fraction": 0.1,
+    "dandelion_scale_m": 8.0,
+    "dandelion_density": 0.35,
+    "noodles": 0,
+    "sward": {
+      "mow_height_m": 0.064,
+      "days_since_mow": 3.0,
+      "growth_m_per_day": 0.005,
+      "shoots_per_m2": 9000,
+      "leaves_per_shoot": 2.5,
+      "species": {
+        "kbg": 0.6,
+        "prg": 0.3,
+        "tf": 0.1
+      },
+      "clump": 0.3,
+      "lean_deg": [
+        8.0,
+        50.0
+      ],
+      "droop": 0.8,
+      "folded_fraction": 0.08,
+      "lane_dir": "ns",
+      "lane_width_m": 1.5,
+      "lane_spread_deg": 70.0,
+      "cab_mean": 42.0,
+      "cab_sd": 8.0,
+      "cw_mean": 0.013,
+      "n_green_variants": 6,
+      "clippings_per_m2": 600.0,
+      "tile_variants": 5
+    },
+    "paint": {
+      "method": "can",
+      "passes": 1,
+      "width_scale": 1.0,
+      "wobble_amp_m": 0.012,
+      "wobble_wl_m": 1.5,
+      "speed_cv": 0.25,
+      "gaps_per_m": 0.04,
+      "drips_per_m": 0.3,
+      "overspray": 0.08,
+      "overspray_sigma_m": 0.05,
+      "edge_sigma_m": 0.005,
+      "dwell": 0.5,
+      "ring_overlap_m": 0.15,
+      "coat_k": 2.3,
+      "fade": 0.05,
+      "age_days": 1.0,
+      "mowed_after": false,
+      "mow_residual": 0.25,
+      "nozzle_cone_deg": 15.0
+    }
+  },
+  "tile_kinds": {
+    "full": 62386,
+    "tall": 7114,
+    "mustard": 6946,
+    "sparse": 1670,
+    "dandelion": 5084
+  },
+  "noodles": [],
+  "grass": "blades",
+  "marks": [
+    "zone_D_S",
+    "zone_D_N",
+    "zone_D_W",
+    "zone_D_E",
+    "zone_L_S",
+    "zone_L_N",
+    "zone_L_W",
+    "zone_L_E",
+    "zone_S_S",
+    "zone_S_N",
+    "zone_S_W",
+    "zone_S_E",
+    "ring_A",
+    "ring_B",
+    "ring_C",
+    "ring_H"
+  ],
+  "paint_maps": {
+    "white": "paint_white.png",
+    "box_m": [
+      -24.659218729466332,
+      92.03378869951602,
+      -12.034901229960658,
+      12.034901229960658
+    ],
+    "res_m": 0.01
+  },
+  "paint_exposure": {
+    "full": {
+      "ground_fraction": 0.014599999999999946,
+      "canopy_top_m": 0.109375
+    },
+    "sparse": {
+      "ground_fraction": 0.1972666666666667,
+      "canopy_top_m": 0.109375
+    },
+    "tall": {
+      "ground_fraction": 0.0005500000000000504,
+      "canopy_top_m": 0.47500000000000003
+    },
+    "mustard": {
+      "ground_fraction": 0.007133333333333325,
+      "canopy_top_m": 0.48750000000000004
+    },
+    "dandelion": {
+      "ground_fraction": 0.0061833333333333185,
+      "canopy_top_m": 0.10625000000000001
+    },
+    "q_full_live_at_cm": {
+      "0": 0.031,
+      "4": 0.081,
+      "8": 0.518,
+      "12": 0.92,
+      "20": 0.92,
+      "40": 0.92
+    },
+    "q_full_dead_at_cm": {
+      "0": 0.034,
+      "4": 0.088,
+      "8": 0.563,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_full_clip_at_cm": {
+      "0": 0.034,
+      "4": 0.088,
+      "8": 0.563,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_sparse_live_at_cm": {
+      "0": 0.4,
+      "4": 0.379,
+      "8": 0.7,
+      "12": 0.92,
+      "20": 0.92,
+      "40": 0.92
+    },
+    "q_sparse_dead_at_cm": {
+      "0": 0.435,
+      "4": 0.412,
+      "8": 0.76,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_sparse_clip_at_cm": {
+      "0": 0.435,
+      "4": 0.412,
+      "8": 0.76,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_tall_live_at_cm": {
+      "0": 0.052,
+      "4": 0.002,
+      "8": 0.006,
+      "12": 0.015,
+      "20": 0.088,
+      "40": 0.237
+    },
+    "q_tall_dead_at_cm": {
+      "0": 0.056,
+      "4": 0.002,
+      "8": 0.006,
+      "12": 0.017,
+      "20": 0.096,
+      "40": 0.257
+    },
+    "q_tall_clip_at_cm": {
+      "0": 0.056,
+      "4": 0.002,
+      "8": 0.006,
+      "12": 0.017,
+      "20": 0.096,
+      "40": 0.257
+    },
+    "q_mustard_live_at_cm": {
+      "0": 0.017,
+      "4": 0.054,
+      "8": 0.38,
+      "12": 0.441,
+      "20": 0.275,
+      "40": 0.608
+    },
+    "q_mustard_dead_at_cm": {
+      "0": 0.019,
+      "4": 0.059,
+      "8": 0.413,
+      "12": 0.479,
+      "20": 0.299,
+      "40": 0.661
+    },
+    "q_mustard_clip_at_cm": {
+      "0": 0.019,
+      "4": 0.059,
+      "8": 0.413,
+      "12": 0.479,
+      "20": 0.299,
+      "40": 0.661
+    },
+    "q_dandelion_live_at_cm": {
+      "0": 0.011,
+      "4": 0.061,
+      "8": 0.478,
+      "12": 0.92,
+      "20": 0.92,
+      "40": 0.92
+    },
+    "q_dandelion_dead_at_cm": {
+      "0": 0.011,
+      "4": 0.066,
+      "8": 0.519,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_dandelion_clip_at_cm": {
+      "0": 0.011,
+      "4": 0.066,
+      "8": 0.519,
+      "12": 1.0,
+      "20": 1.0,
+      "40": 1.0
+    },
+    "q_ground_at_cm": {
+      "0": 0.016,
+      "4": 0.016,
+      "8": 0.016,
+      "12": 0.016,
+      "20": 0.016,
+      "40": 0.016
+    }
+  },
+  "fov_short_deg": 47.24829616822453,
+  "resolution": [
+    1280,
+    800
+  ],
+  "spp": 256,
+  "seed": 7,
+  "white_reference": "../paint_base_whiteref/paint_base_whiteref.pbrt"
+}

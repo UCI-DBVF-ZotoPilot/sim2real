@@ -9,6 +9,8 @@ Cases (inputs frozen in tests/regression/data, goldens in tests/regression/golde
   G3  payload_into_field.py (layout A k9 + floor + drone) and write_pbrt_scene.py with fixed arguments:
       the written .pbrt text and paint textures must be identical.
   G4  lint_pbrt_gpu.py on the G3 scene: same report (paths stripped).
+  G5  write_field_scene.py (with sward.py + paint.py), blades and flat: every written file identical.
+  G6  evaluate_field.py on three frozen paint_base views: eval.json numbers and summary.md identical.
   G2  (--matlab) twinRender camera-only on a frozen radiance.exr with a fixed RNG: 2_sensor_dn.png and
       3_mjpeg.png byte-identical, exposure identical. Needs MATLAB + ISET3d; ~1-2 min.
 Never touches the GPU. Temporary output goes to tests/regression/_out (deleted at the start of each run).
@@ -85,6 +87,30 @@ def g4():
     return {"lint": [ln.replace(str(REG_SCENE), "<SCENE>") for ln in txt.splitlines()]}
 
 
+def g5():
+    """write_field_scene.py (and sward.py, paint.py through it): blades and flat, default seed."""
+    res = {}
+    for grass in ("blades", "flat"):
+        d = OUT / "scenes" / f"regfield_{grass}"
+        run([PY, ROOT / "scene/write_field_scene.py", "--grass", grass, "--out", d])
+        for top in (d, d.with_name(d.name + "_whiteref")):
+            for f in sorted(top.rglob("*")):
+                if f.is_file():
+                    res[f"{grass}/{f.relative_to(d.parent).as_posix()}"] = sha(f)
+    return res
+
+
+def g6():
+    """evaluate_field.py on three frozen paint_base views."""
+    fields = OUT / "field_renders"
+    shutil.copytree(DATA / "field" / "renders", fields)
+    run([PY, ROOT / "scene/evaluate_field.py", fields / "paint_base", "--scene-dir", DATA / "field" / "scenes"])
+    res = {f"{v.name}/eval.json": json.loads((v / "eval.json").read_text())
+           for v in sorted((fields / "paint_base").iterdir()) if v.is_dir()}
+    res["summary.md"] = (fields / "paint_base" / "summary.md").read_text().splitlines()
+    return res
+
+
 def g2():
     o = OUT / "twin"
     o.mkdir(parents=True)
@@ -120,7 +146,7 @@ def main():
         if p.exists():
             shutil.rmtree(p)
     OUT.mkdir()
-    cases = {"G1": g1, "G3": g3, "G4": g4} | ({"G2": g2} if a.matlab else {})
+    cases = {"G1": g1, "G3": g3, "G4": g4, "G5": g5, "G6": g6} | ({"G2": g2} if a.matlab else {})
     GOLD.mkdir(exist_ok=True)
     bad = 0
     for name, fn in cases.items():
