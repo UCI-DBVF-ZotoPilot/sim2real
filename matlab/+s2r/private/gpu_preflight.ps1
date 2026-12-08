@@ -7,12 +7,16 @@ $ErrorActionPreference = 'Stop'
 try {
     if (Get-Process pbrt -ErrorAction SilentlyContinue) { 'FAIL another pbrt.exe is running'; exit 1 }
     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
-    $bad = Get-WinEvent -FilterHashtable @{LogName = 'System'; StartTime = $boot} -ErrorAction SilentlyContinue |
-        Where-Object { $_.ProviderName -match 'nvlddmkm|WHEA|Kernel-Power|BugCheck' -and $_.LevelDisplayName -in 'Error', 'Critical' }
+    # Level 1 = Critical, 2 = Error, filtered in the query (same events as LevelDisplayName, checked
+    # 2026-12-08: 1415 = 1415 over 3 days); the provider match is unchanged
+    $bad = Get-WinEvent -FilterHashtable @{LogName = 'System'; StartTime = $boot; Level = 1, 2} -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -match 'nvlddmkm|WHEA|Kernel-Power|BugCheck' }
     if ($bad) { "FAIL driver/power errors since boot: $(($bad | Select-Object -First 1).ProviderName)"; exit 1 }
-    # quoted: PowerShell splits an unquoted a,b list into separate arguments
-    $j = Start-Job { nvidia-smi '--query-gpu=memory.used,memory.total' '--format=csv,noheader,nounits' }
-    if (-not (Wait-Job $j -Timeout 15)) { Stop-Job $j; 'FAIL nvidia-smi did not answer in 15 s: GPU driver wedged, reboot'; exit 1 }
-    $r = (Receive-Job $j | Select-Object -First 1) -split ',\s*'
+    # a direct process with the same 15 s guard, not Start-Job (which starts a second PowerShell: ~1 s)
+    $tmp = [IO.Path]::GetTempFileName()
+    $p = Start-Process nvidia-smi -ArgumentList '--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits' `
+        -NoNewWindow -PassThru -RedirectStandardOutput $tmp
+    if (-not $p.WaitForExit(15000)) { 'FAIL nvidia-smi did not answer in 15 s: GPU driver wedged, reboot'; exit 1 }
+    $r = (Get-Content $tmp | Select-Object -First 1) -split ',\s*'; Remove-Item $tmp
     "OK $($r[0]) $($r[1])"
 } catch { "FAIL $($_.Exception.Message)"; exit 1 }

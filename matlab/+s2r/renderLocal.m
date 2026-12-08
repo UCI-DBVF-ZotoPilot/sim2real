@@ -21,7 +21,10 @@ function exrFile = renderLocal(thisR)
 % memory/time budgets) -> gpu_preflight.ps1 for GPU runs (no other pbrt, nvidia-smi responsive,
 % no driver errors since boot, free VRAM) -> pbrt with PBRT_MAX_SAMPLES -> peak VRAM logged.
 % There is deliberately no timeout or kill: never terminate a GPU pbrt (see RESUME.md).
+% Timing: one "[timing]" line per call (lint, host/GPU preflight, pbrt, sampler stop). With
+% S2R_PBRT_PROFILE=1, pbrt also writes --stats and a verbose log to renderings/<name>_pbrt.log.
 
+tPhase = struct(); t0 = tic;
 sceneDir = thisR.get('output folder');
 [~, base] = fileparts(thisR.get('output file'));
 if ~isfolder(fullfile(sceneDir, 'renderings')), mkdir(fullfile(sceneDir, 'renderings')); end
@@ -57,6 +60,7 @@ if ~isempty(exe)
         [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
             fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
     end
+    tPhase.lint = toc(t0); t0 = tic;
     fprintf('[lint] %s', out);
     if st ~= 0, error('s2r.renderLocal: GPU-safety lint failed, not rendering (see [lint] above)'); end
     estGiB = sscanf(regexp(out, 'est\. GPU memory [\d.]+', 'match', 'once'), 'est. GPU memory %f');
@@ -67,6 +71,7 @@ if ~isempty(exe)
         fullfile(here, 'private', 'host_preflight.ps1'), need));
     hp = strtrim(hp); fprintf('[host] %s\n', hp);
     if ~startsWith(hp, 'OK'), error('s2r.renderLocal: host preflight failed: %s', hp); end
+    tPhase.host = toc(t0); t0 = tic;
     if strcmp(dev, 'gpu')
         % 3. preflight: no other pbrt, nvidia-smi responsive, no driver errors since boot, free memory
         [~, pf] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s"', ...
@@ -80,8 +85,12 @@ if ~isempty(exe)
                 estGiB, mem(1) / 1024, mem(2) / 1024);
         end
         devFlag = '--gpu ';
+        tPhase.gpucheck = toc(t0);
     else
         devFlag = '';
+    end
+    if strcmp(getenv('S2R_PBRT_PROFILE'), '1')
+        devFlag = sprintf('%s--stats --log-file "%s" ', devFlag, fullfile(sceneDir, 'renderings', [base '_pbrt.log']));
     end
     % run from the scene folder: the scene includes geometry by relative path. NO timeout and no
     % kill path: terminating pbrt mid-GPU-render wedged the NVIDIA driver on 2026-12-06. Frames are
@@ -112,7 +121,7 @@ if sampling
 end
 t = tic;
 [status, out] = system(cmd);
-el = toc(t);
+el = toc(t); tPhase.pbrt = el; t0 = tic;
 fprintf('[render] pbrt finished in %.1f s (status %d)\n', el, status);
 w = regexp(out, '\[sim2real\][^\n]*', 'match', 'once'); if ~isempty(w), fprintf('[render] %s\n', w); end
 if sampling
@@ -128,6 +137,10 @@ if sampling
             maxSamples, estGiB, max(v), mem(1), el);
         fclose(fid);
     end
+    tPhase.sampler = toc(t0);
 end
+f = fieldnames(tPhase);
+fprintf('[timing] %s\n', strjoin(cellfun(@(k) sprintf('%s %.1f s', k, tPhase.(k)), f, 'UniformOutput', false), ' | '));
+if strcmp(getenv('S2R_PBRT_PROFILE'), '1'), fprintf('[timing] pbrt stats: %s\n', out); end
 if status ~= 0, error('pbrt render failed:\n%s', out); end
 end

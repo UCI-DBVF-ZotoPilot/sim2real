@@ -72,11 +72,31 @@ untracked inside the dbvf-studies repo, so that tar is the only rollback until g
   **Measured 2026-12-08 (CPU, no render):** payload writer 0.2 s, `piRead` 0.2 s, `piWrite` 0.7 s,
   camera stage 9.0 s (61 bands). So the read/write hypothesis is wrong; the remaining ~18 s is inside
   `s2r.renderLocal` (preflights, pbrt start-up and scene upload). Profiling that needs a GPU render.
+  **GPU profile 2026-12-08** (pose 1, h 10 m, 128 spp, PBRT_MAX_SAMPLES 524288 = 3 passes; 89 s total;
+  `S2R_PBRT_PROFILE=1` gives pbrt's verbose log + kernel stats, `[timing]` lines are always on):
+
+  | stage | s | notes |
+  |---|---|---|
+  | pbrt: rendering (kernels) | 38.8 | DiffuseTransmission (grass blades) 44%, closest-hit 33% |
+  | pbrt: create film | 6.2 | 1344x840 x 61-band gbuffer film, CUDA managed memory (Windows) |
+  | pbrt: instance acceleration (IAS for 50 blade definitions) | 9.7 | rebuilt every frame |
+  | pbrt: film to output ("final weighted pixel values") | 6.7 | CPU over managed memory; EXR write 0.7 |
+  | pbrt: CUDA/OptiX init, parse, exit | ~5 | parse 0.6 |
+  | gates: lint / host / GPU check / VRAM sampler | 2.4 / 1.7 / 3.7 / 0.5 | host + GPU check now 0.4 + 1.3 |
+  | camera stage (`s2r.twinRender` after pbrt) | 9.1 | ISETCam `oiCompute` (OTF per band) 5.1, warps 1.3, EXR read 1.0 |
+  | writer + piRead + piWrite | ~1 | |
+
+  So ~25 s per frame is pbrt's fixed overhead (film allocation and read-back, IAS build), all inside
+  pbrt; ~5 s is ISETCam's optics. Neither is changeable without modifying pbrt or replacing an ISETCam
+  stage: open decision. Also: with the current default queue cap (1048576) the lint estimates 8.5 GiB
+  for this scene and the host-RAM gate needs 12.5 GiB free, so grass sweeps need PBRT_MAX_SAMPLES=524288
+  on this machine (6.0 GiB est., 7.2 GiB measured peak).
 - **P2. `twinRender` distortion warp:** `interp2` once per band (61 x 1 M px). A single precomputed
   sparse/bilinear operator or `griddedInterpolant` reuse should be several times faster. To be profiled.
   **Measured, not worth it:** the interp2 loop is 0.62 s per frame; a cached sparse operator applies in
   0.14 s (identical to 4e-16). Saves ~0.5 s of ~60 s per pose: left as is.
 - **P3. White-reference render repeated per sweep invocation:** cache it per lighting.
+  **Measured, not worth it:** 64x40 px on the CPU, 2.2 s including gates, once per sweep run.
 
 ## 3. Proposed architecture
 
