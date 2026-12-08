@@ -11,7 +11,7 @@ machine; re-check after any driver, toolkit or OS update.
 | CUDA toolkit | 12.9 |
 | OptiX SDK | 8.0.0 |
 | host compiler | MSVC 14.44.35207 (VS 2022 v143 toolset, installed under VS 18) |
-| pbrt | ISET fork db02147, plus upstream b3428aa (MSVC device-miscompile fix), plus local patches: `PBRT_NIR_1000` (61 bands) and `PBRT_MAX_SAMPLES` (queue cap) |
+| pbrt | ISET fork db02147, plus upstream b3428aa (MSVC device-miscompile fix), plus local patches: `PBRT_NIR_1000` (61 bands), `PBRT_MAX_SAMPLES` (queue cap) and, in `build_nir_devfilm`, the g-buffer film in device memory (`pbrt-win/devfilm_gbuffer-device-memory.patch`, 2026-12-08) |
 | OS | Windows 11 Pro 10.0.26300 |
 
 | pair | status | source |
@@ -33,6 +33,10 @@ machine; re-check after any driver, toolkit or OS update.
   - eight known-bad spectrum-mix runs (Xid 13/153 bursts, 18:43-19:02);
   - then pbrt was terminated mid-render, which left an unkillable process and a hung
     `nvidia-smi` for about 40 min; the driver recovered without a reboot.
+
+- 2026-12-08: `build_nir_devfilm` (film in `cudaMalloc` memory) matched `build_nir` within the
+  run-to-run noise on the payload scene (GPU and CPU) and on a grass pose, with no faults
+  (`docs/performance.md`).
 
 **Open risk and decision:** OptiX 8.0 on Blackwell is undocumented but field-proven for our feature
 set. Moving to OptiX 9.x would make every pair documented, but needs pbrt-side changes

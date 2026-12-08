@@ -11,9 +11,10 @@ function exrFile = renderLocal(thisR)
 %     ISET's GPU image (ISET/scienstanford pbrt-v4 @ db02147) + upstream's MSVC device-miscompile
 %     workaround (mmp/pbrt-v4 b3428aa), built for sm_120 with CUDA 12.9 + MSVC 14.44 by
 %     %USERPROFILE%\projects\pbrt-v4-cu129\build_win_gpu_cu129.cmd. Device: PBRT_DEVICE=gpu|cpu;
-%     default picks by samples per pixel. The GPU has ~12 s of fixed overhead per frame (CUDA/OptiX
-%     init, managed-memory traffic on Windows) but renders ~4.5x faster, so it wins above ~80 spp
-%     (1280x800 payload scene: 32 spp CPU 8 s / GPU 15.5 s; 256 spp CPU 69 s / GPU 27 s).
+%     default picks by samples per pixel. The GPU has fixed overhead per frame (CUDA/OptiX init,
+%     managed-memory traffic on Windows; build_nir_devfilm removes the film's share, see
+%     docs/performance.md) but renders ~4.5x faster, so it wins above ~80 spp
+%     (1280x800 payload scene, build_nir: 32 spp CPU 8 s / GPU 15.5 s; 256 spp CPU 69 s / GPU 27 s).
 %   * Docker (PBRT_EXE=docker, or no exe): image/device from the ISETDocker prefs, /scene mount.
 % Call piWrite(thisR) first; read the result with s2r.readRadianceEXR.
 %

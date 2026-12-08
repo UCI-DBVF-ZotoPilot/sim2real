@@ -1,6 +1,7 @@
 # Render speed: where the time goes
 
 Measured 2026-12-08 on the RTX 5080 Laptop (16 GB) with the native pbrt-v4 NIR build (61 bands).
+Since then the film fix below (`build_nir_devfilm`) has cut pbrt's time per grass pose from 65 s to 46 s.
 
 ## How to measure
 
@@ -11,7 +12,7 @@ Measured 2026-12-08 on the RTX 5080 Laptop (16 GB) with the native pbrt-v4 NIR b
 
 ## One grass pose (payloadGrassSweep pose 1: 10 m, 128 spp, 1344 x 840 overscan film)
 
-89 s in total:
+89 s in total with the original build (`build_nir`):
 
 | stage | s | notes |
 |---|---|---|
@@ -27,7 +28,21 @@ Measured 2026-12-08 on the RTX 5080 Laptop (16 GB) with the native pbrt-v4 NIR b
 The white-reference render (64 x 40 px, CPU) costs ~2 s once per sweep run: not worth caching.
 The distortion warp (61 `interp2` calls) costs 0.6 s per frame: not worth replacing.
 
-## Why pbrt has ~25 s of fixed overhead per frame
+With the device-memory film (`build_nir_devfilm`, same scene, same queue cap 524288), pbrt takes
+46 s instead of 65 s:
+
+| pbrt stage | `build_nir` s | `build_nir_devfilm` s |
+|---|---|---|
+| create film | 5.9 | 0.002 |
+| acceleration structures for the 50 grass-blade definitions | 9.1 | 2.5 |
+| rendering (GPU kernels) | 38.7 | 38.5 |
+| film → output pixels | 6.3 | 0.9 |
+| whole pbrt process | 64.5 | 46.1 |
+
+The acceleration structures got faster too: building them no longer competes with the film's
+managed-memory page traffic.
+
+## Why pbrt had ~25 s of fixed overhead per frame
 
 The same scene on the CPU build path (1 spp) creates the film in 0.2 s, builds all acceleration
 structures in 0.9 s and converts the film in 1.4 s. On the GPU those take 6.2, 9.7 and 6.7 s.
@@ -43,11 +58,35 @@ Windows (WDDM), CUDA managed memory has no on-demand page migration or prefetch,
   points at per-mesh managed allocations and stream synchronisation rather than the OptiX build. Not yet
   proven: needs an instrumented build.
 
+## Done: film pixels in device memory (2026-12-08)
+
+`renderer/pbrt-win/devfilm_gbuffer-device-memory.patch` (on top of the tree's other local patches)
+changes only `GBufferFilm` in `src/pbrt/film.h/.cpp`. For non-interactive GPU renders, the pixels are
+`cudaMalloc`'d and zeroed with `cudaMemset`; all-zero bytes are exactly the value-initialised pixel the
+original code built. Before output, the whole buffer comes back in one `cudaMemcpy`. CPU renders and
+the GUI/display server keep the original allocation. Build: `build_win_gpu_cu129_nir_devfilm.cmd` →
+`build_nir_devfilm/pbrt.exe`; `build_nir` stays as the fallback candidate in `sim2real.local.json`.
+
+How it was checked: images were compared over all 67 EXR channels, old build against new, with
+two runs of the old build as the noise floor.
+
+| check | old vs old (relative L1) | old vs new (relative L1) |
+|---|---|---|
+| payload scene, 672 x 420, 16 spp, GPU | 2.0e-6 | 2.0e-6 to 2.3e-6 |
+| same, CPU | 2.8e-5 | 2.8e-5 |
+| grass pose 1, GPU | overall 1.43e-3, worst band 8.7e-2 | 1.43e-3 and 8.7e-2 (same) |
+
+- On the grass scene, each run of the original build is an independent noise realisation. Position
+  channels are bit-identical.
+- The new build lands exactly on that noise floor.
+- The payload was found with a 0.07 px centre error.
+- A new pbrt binary's first GPU run compiles its OptiX kernels (~45 s, once). Later runs use the
+  driver's cache.
+
 ## Options (not done; each changes the renderer or the camera model, so they need a decision)
 
 | option | expected saving per frame | cost / risk |
 |---|---|---|
-| pbrt patch: film pixels in device memory (`cudaMalloc` + `cudaMemset`), one bulk copy to the host before output | ~11 s (12%) | small C++/CUDA change in `film.h/.cpp`; rebuild with the pinned toolchain (`renderer/COMPATIBILITY.md`); verify against the current build (CPU vs GPU, G-goldens) |
 | pbrt patch: time `buildBVHForTriangles` per mesh, then pool its allocations | up to ~9 s | needs the instrumented build first |
 | apply the Gaussian lens blur ourselves (separable filter per band) instead of ISETCam's OTF path | ~4 s | replaces a validated ISETCam stage; must match it pixel-for-pixel within noise |
 | larger queue cap (2 passes instead of 3) | ~1.5 s | needs ~2.5 GiB more free host RAM (host-RAM gate) |

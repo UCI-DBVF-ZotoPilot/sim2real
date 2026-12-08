@@ -78,7 +78,10 @@ card VRAM − 3 GiB (2026-12-08).
 The B0332 has no IR-cut filter and grass is NIR-bright, so the whole chain runs to 1005 nm.
 - **Renderer:** the fork is built with `PBRT_NIR_1000`
   (`pbrt-v4-cu129/build_win_gpu_cu129_nir.cmd` → `build_nir/pbrt.exe`, which `s2r.renderLocal`
-  prefers; `PBRT_EXE=...\build\pbrt.exe` gives visible-only). The changes are in `spectrum.h`
+  prefers; `PBRT_EXE=...\build\pbrt.exe` gives visible-only). Since 2026-12-08 the config lists
+  `build_nir_devfilm/pbrt.exe` first: the same build plus the device-memory film patch
+  (`renderer/pbrt-win/devfilm_gbuffer-device-memory.patch`). It is ~19 s faster per grass pose and
+  matches within noise; details in `docs/performance.md`. The changes are in `spectrum.h`
   (range and count, 61 bands) and `film.h`/`film.cpp` (gbuffer bands no longer fixed at 31). CPU
   mode never initialises CUDA, so CPU renders work even if the GPU is unavailable.
 - **ISET workarounds** (the ISET repos are untouched):
