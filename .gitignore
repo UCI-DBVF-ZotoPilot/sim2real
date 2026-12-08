@@ -6,7 +6,8 @@ __pycache__/
 work/
 tests/regression/_out/
 # built by a separate session; added once it finishes
-vision/
+vision/out/overlays/
+vision/out/sheet.png
 # machine-specific settings
 config/*.local.json
 *.egg-info/
