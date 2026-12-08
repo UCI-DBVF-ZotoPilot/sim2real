@@ -50,7 +50,8 @@ if ~isempty(exe)
     %     range, memory/time budgets (python/s2r/render/lint.py)
     %  2. cap pbrt's wavefront queues (PBRT_MAX_SAMPLES; our patch) so memory stays in budget
     % pbrt's own default (1M wavefront slots); the lint refuses scenes whose estimate exceeds the
-    % 12.8 GiB budget (user 2026-12-07; was 524288 under a 9.6 GiB budget). Env overrides.
+    % budget, the card's VRAM - 3 GiB (user 2026-12-08), and then names the largest cap that fits,
+    % which is used below. Env overrides.
     maxSamples = str2double(getenv('PBRT_MAX_SAMPLES')); if isnan(maxSamples), maxSamples = 1048576; end
     [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
         fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));

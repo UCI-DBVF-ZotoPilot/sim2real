@@ -8,7 +8,7 @@ proves it (render it alone at low res/spp first, then add it here with the evide
 Also checks: known crashers of this build, nested instancing, missing files, spectral range for the
 NIR build, and an estimate of GPU memory and render time against hard budgets.
 
-usage: python -m s2r.render.lint scene.pbrt [--bands 61] [--vram-gb 16] [--max-samples N]
+usage: python -m s2r.render.lint scene.pbrt [--bands 61] [--vram-gb GiB] [--max-samples N]
 exit 0 = clean (warnings allowed), 1 = errors.
 """
 import argparse
@@ -42,9 +42,21 @@ KNOWN_CRASH = {
 MIX_AMOUNT_OK = {"imagemap", "constant"}   # GPU: 'only supports basic textures for its amount'
 SAMPLES_PER_S = 2.1e6                      # measured: field_nir_base 1344x840x256 spp in 137 s (61 bands)
 MAX_FRAME_S = 600                          # a frame we would never be tempted to interrupt
-VRAM_FRACTION = 0.79                       # user 2026-12-07: budget x with 1.25x overflow = 16 GiB card -> ~12.6 GiB
-                                           # (0.79 so 1.25 x budget fits the 15.9 GiB nvidia-smi reports)
-                                           # (was 0.6; Blackwell hang reports cluster at >90% VRAM)
+VRAM_RESERVE_GIB = 3.0                     # user 2026-12-08: budget = the card's VRAM (nvidia-smi) - 3 GiB
+                                           # (15.9 GiB card -> 12.9 GiB; was 0.79 x 16 = 12.6, before that 0.6:
+                                           # Blackwell hang reports cluster at >90% VRAM). s2r.renderLocal also
+                                           # refuses if 1.25 x estimate + VRAM already in use > the card.
+
+
+def card_vram_gib():
+    """Total VRAM of GPU 0 from nvidia-smi (no CUDA context); None if it does not answer in 15 s."""
+    import subprocess
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits", "-i", "0"],
+                             capture_output=True, text=True, timeout=15, check=True).stdout
+        return float(out.split()[0]) / 1024
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
 
 TOK = re.compile(r'"[^"]*"|\[|\]|[^\s\[\]"]+')
 
@@ -118,7 +130,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scene", type=Path)
     ap.add_argument("--bands", type=int, default=61, help="31 (visible build) or 61 (NIR build)")
-    ap.add_argument("--vram-gb", type=float, default=16.0)
+    ap.add_argument("--vram-gb", type=float, default=None, help="card VRAM, GiB (default: from nvidia-smi, else 16)")
     ap.add_argument("--max-samples", type=int, default=int(os.environ.get("PBRT_MAX_SAMPLES", 1024 * 1024)),
                     help="pbrt wavefront slot cap (env PBRT_MAX_SAMPLES; pbrt default 1048576)")
     ap.add_argument("--quiet", action="store_true")
@@ -241,7 +253,12 @@ def main():
     fixed = tris * 150 + sum(inst.values()) * 200 + pix * (a.bands + 25) * 4 * 2 + tex_bytes
     slots = slots_for(a.max_samples)
     est = slots * per_slot + fixed
-    budget = VRAM_FRACTION * a.vram_gb * 2 ** 30
+    if a.vram_gb is None:
+        a.vram_gb = card_vram_gib()
+        if a.vram_gb is None:
+            a.vram_gb = 16.0
+            warn.append("nvidia-smi did not answer: assuming a 16 GiB card")
+    budget = (a.vram_gb - VRAM_RESERVE_GIB) * 2 ** 30
     safe = int(max(65536, (budget - fixed) / per_slot) // 65536 * 65536)
     if est > budget:
         err.append(f"estimated GPU memory {est / 2**30:.1f} GiB exceeds the {budget / 2**30:.1f} GiB budget; "

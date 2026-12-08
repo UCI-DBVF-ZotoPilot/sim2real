@@ -83,7 +83,7 @@ def g3():
 
 def g4():
     env = dict(os.environ, PBRT_MAX_SAMPLES="524288")
-    txt = run([PY, "-m", "s2r.render.lint", REG_SCENE / f"{REG_SCENE.name}.pbrt"], env=env)
+    txt = run([PY, "-m", "s2r.render.lint", REG_SCENE / f"{REG_SCENE.name}.pbrt", "--vram-gb", "16"], env=env)
     return {"lint": [ln.replace(str(REG_SCENE), "<SCENE>") for ln in txt.splitlines()]}
 
 
