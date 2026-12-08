@@ -1,0 +1,16 @@
+Film "gbuffer" "integer xresolution" [32] "integer yresolution" [32] "string filename" "t5.exr"
+Sampler "halton" "integer pixelsamples" [256]
+Integrator "path" "integer maxdepth" [5]
+Scale -1 1 1
+LookAt 0 0 3  0 0 0  0 1 0
+Camera "perspective" "float fov" [20]
+WorldBegin
+LightSource "distant" "point3 from" [0 0 1] "point3 to" [0 0 0] "spectrum L" [395 1 1005 1] "float scale" [3]
+
+MakeNamedMaterial "leaf_g" "string type" "diffusetransmission" "spectrum reflectance" [395 .05 550 .14 680 .04 750 .45 1005 .45] "spectrum transmittance" [395 .01 550 .12 680 .02 750 .42 1005 .43]
+MakeNamedMaterial "leaf_d" "string type" "diffusetransmission" "spectrum reflectance" [395 .10 550 .22 700 .40 1005 .50] "spectrum transmittance" [395 .02 550 .12 700 .30 1005 .40]
+MakeNamedMaterial "m" "string type" "mix" "string materials" ["leaf_g" "leaf_d"] "float amount" [0.0]
+AttributeBegin
+NamedMaterial "m"
+Shape "bilinearmesh" "point3 P" [-1 -1 0.06 1 -1 0.06 -1 1 0.06 1 1 0.06]
+AttributeEnd

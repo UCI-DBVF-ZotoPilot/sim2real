@@ -1,0 +1,8 @@
+{
+ "twin/2_sensor_dn.png": "7491f99689ead69efaa4c312e2815dfb307c088280215f76653574efa40500c2",
+ "twin/3_mjpeg.png": "d889ac4354c32dad1f87a5dfecb5b00264e5581290102114b55612d457ad77f0",
+ "twin/twin.json": {
+  "exposure_s": 5.480487474418448e-05,
+  "sigma_px": 0.6117845463020618
+ }
+}

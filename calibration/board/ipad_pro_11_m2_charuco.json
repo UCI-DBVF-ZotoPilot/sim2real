@@ -1,0 +1,13 @@
+{
+  "squares_x": 10,
+  "squares_y": 7,
+  "square_mm": 21.1667,
+  "marker_mm": 15.875,
+  "dictionary": "DICT_5X5_100",
+  "legacy_pattern": false,
+  "source": "ipad_pro_11_m2",
+  "resolution": "2388x1668",
+  "ppi": 264,
+  "square_px": 220,
+  "opencv": "5.1.0"
+}

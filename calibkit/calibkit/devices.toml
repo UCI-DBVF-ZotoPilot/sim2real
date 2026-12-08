@@ -1,0 +1,49 @@
+# Targets calibkit can make. Screens: native landscape resolution and pixel density, so the board
+# PNG is shown pixel-for-pixel. Square size in mm = square_px x pixel pitch. The absolute size only
+# scales board distances; it does not change the lens intrinsics (Zhang 2000), so a ~0.5% error in a
+# published ppi does not matter for calibration.
+#
+# square_px is a whole number of screen pixels (no resampling) chosen so the board nearly fills
+# the screen with 10 x 7 squares (54 inner corners) and the markers stay >= 5 camera pixels wide
+# at 1 m for a 70-degree, 1280 px camera.
+
+[screen.ipad_pro_11_m2]
+label = "iPad Pro 11-inch (M2), landscape"
+resolution = [2388, 1668]
+ppi = 264
+squares = [10, 7]
+square_px = 220
+
+[screen.ipad_pro_12_9_m2]
+label = "iPad Pro 12.9-inch (M2), landscape"
+resolution = [2732, 2048]
+ppi = 264
+squares = [10, 7]
+square_px = 260
+
+[screen.laptop_18_2560x1600]
+label = "18-inch 2560x1600 laptop LCD (AUO B180QAN01.0, 167.72 ppi)"
+resolution = [2560, 1600]
+ppi = 167.72
+squares = [10, 7]
+square_px = 210
+
+# Paper: printed at 100% (actual size). Each square is a whole number of PDF pixels at the chosen
+# dpi, so nothing is rounded or resampled.
+[paper.letter]
+label = "US Letter, landscape"
+page_mm = [279.4, 215.9]
+squares = [8, 6]
+square_mm = 30.0
+
+[paper.a4]
+label = "A4, landscape"
+page_mm = [297.0, 210.0]
+squares = [8, 6]
+square_mm = 30.0
+
+[paper.a3]
+label = "A3, landscape"
+page_mm = [420.0, 297.0]
+squares = [11, 8]
+square_mm = 35.0

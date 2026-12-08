@@ -1,0 +1,13 @@
+# Arducam B0332 (OV9281, 1 MP mono global shutter, UVC) on Windows, DirectShow.
+label = "Arducam B0332 on Windows (DirectShow)"
+backend = "dshow"          # dshow exposes the UVC controls and the driver settings dialog
+index = 1                  # this laptop: 0 = built-in camera, 1 = B0332
+width = 1280
+height = 800
+fps = 10
+fourcc = "YUY2"            # uncompressed. MJPG gives 100-120 fps but adds compression noise.
+# DirectShow quirk: size and rate first, pixel format LAST, or it silently falls back to YUY2 ~5 fps.
+set_order = ["width", "height", "fps", "fourcc"]
+hfov_deg = 70.0            # nominal lens field of view; only used to start guidance before the first fit
+mirror = false             # true = show the preview mirrored (natural when you face the camera)
+# exposure: leave unset to keep the driver's setting; press S in the capture window for the dialog.

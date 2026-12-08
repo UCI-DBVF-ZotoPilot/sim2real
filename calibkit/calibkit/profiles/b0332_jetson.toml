@@ -1,0 +1,12 @@
+# Arducam B0332 (OV9281, UVC) on a Jetson Orin Nano (Linux, V4L2).
+label = "Arducam B0332 on Jetson Orin Nano (V4L2)"
+backend = "v4l2"
+index = 0                  # /dev/video0; check with: v4l2-ctl --list-devices
+width = 1280
+height = 800
+fps = 10
+fourcc = "YUYV"            # V4L2 name for YUY2 (uncompressed)
+# V4L2 applies the pixel format first, then size and rate.
+set_order = ["fourcc", "width", "height", "fps"]
+hfov_deg = 70.0
+mirror = false

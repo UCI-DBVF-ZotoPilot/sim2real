@@ -1,0 +1,187 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ab5bb8e..61f80b6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -304,6 +304,10 @@ of CUDA installed, please update your PATH.")
+         macro (cuda_compile_and_embed output_var cuda_file lib_name)
+           add_library ("${lib_name}" OBJECT "${cuda_file}")
+           set_property (TARGET "${lib_name}" PROPERTY CUDA_PTX_COMPILATION ON)
++          # CUDA 13: nvcc -ptx runs ptxas, which rejects OptiX intrinsics; see cmake/ptx_optix_launcher.py
++          if (CUDA_VERSION_MAJOR GREATER_EQUAL 13)
++            set_property (TARGET "${lib_name}" PROPERTY CUDA_COMPILER_LAUNCHER "C:/Espressif/tools/python/python.exe;${CMAKE_CURRENT_SOURCE_DIR}/cmake/ptx_optix_launcher.py")
++          endif ()
+ 
+           # disable "extern declaration... is treated as a static definition" warning
+           if (CUDA_VERSION_MAJOR EQUAL 11 AND CUDA_VERSION_MINOR LESS 2)
+@@ -529,6 +533,7 @@ set (PBRT_SOURCE
+   src/pbrt/bxdfs.cpp
+   src/pbrt/cameras.cpp
+   src/pbrt/film.cpp
++  src/pbrt/film_basis.cpp
+   src/pbrt/filters.cpp
+   src/pbrt/interaction.cpp
+   src/pbrt/lights.cpp
+diff --git a/cmake/ptx_optix_launcher.py b/cmake/ptx_optix_launcher.py
+new file mode 100644
+index 0000000..147ca86
+--- /dev/null
++++ b/cmake/ptx_optix_launcher.py
+@@ -0,0 +1,33 @@
++"""Compiler launcher for the OptiX PTX target (optix.cu) with CUDA 13.
++
++CUDA 13's `nvcc -ptx` runs ptxas over the generated PTX, and ptxas rejects every OptiX device
++intrinsic (`Unknown symbol '_optix_...'`, `Call to '_optix_...' requires call prototype`): those calls are resolved by OptiX when it loads the
++module (optixModuleCreate), not by ptxas. The PTX itself is written before the check fails.
++
++This runs the nvcc command unchanged and accepts a failure only when (a) the -o PTX file was
++written and (b) every error line is one of those two messages about an `_optix_` intrinsic. Any other error still fails.
++"""
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++cmd = sys.argv[1:]
++p = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
++sys.stdout.write(p.stdout)
++if p.returncode == 0:
++    sys.stderr.write(p.stderr)
++    sys.exit(0)
++
++out = Path(cmd[cmd.index("-o") + 1]) if "-o" in cmd else None
++err_lines = [l for l in (p.stdout + p.stderr).splitlines() if re.search(r"\berror\b", l)]
++OPTIX_INTRINSIC = re.compile(r"(Unknown symbol|Call to) '_optix_\w+'( requires call prototype)?")
++optix_only = err_lines and all(OPTIX_INTRINSIC.search(l) for l in err_lines)
++fatal_only = [l for l in (p.stdout + p.stderr).splitlines()
++              if "fatal" in l and "Ptx assembly aborted due to errors" not in l]
++if out and out.is_file() and out.stat().st_size > 0 and optix_only and not fatal_only:
++    sys.stderr.write(f"[ptx_optix_launcher] ignored {len(err_lines)} ptxas errors about _optix_* intrinsics "
++                     f"errors (OptiX resolves them at load); PTX: {out}\n")
++    sys.exit(0)
++sys.stderr.write(p.stderr)
++sys.exit(p.returncode)
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index fb6ac16..cce4a69 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -32,6 +32,10 @@
+ #include <vector>
+ #include <Eigen/Dense>
+ 
++namespace pbrt {
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis);  // film_basis.cpp
++}
++
+ 
+ using namespace std;
+ 
+@@ -993,13 +997,8 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     });
+     // if writeSpectralBasis is enabled, coefficients file needs to written out seperately
+     if (writeBasis) {
+-        Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
+-        Eigen::MatrixXf basis = svd.matrixV();
+-        Eigen::MatrixXf new_basis(basis.rows(), nbasis);
+-
+-        for (int i = 0; i < nbasis; ++i) {
+-            new_basis.col(i) = basis.col(i);
+-        }
++        // SVD lives in film_basis.cpp (host compiler): nvcc 13 rejects Eigen's BDCSVD template
++        Eigen::MatrixXf new_basis = SpectralBasisTopN(spectralData, nbasis);
+ 
+ 
+         Eigen::MatrixXf coef = spectralData * new_basis;
+diff --git a/src/pbrt/film_basis.cpp b/src/pbrt/film_basis.cpp
+new file mode 100644
+index 0000000..6e793e4
+--- /dev/null
++++ b/src/pbrt/film_basis.cpp
+@@ -0,0 +1,13 @@
++// film_basis.cpp - host-only SVD for the spectral-basis film output (scienstanford fork feature).
++// Split out of film.cpp because film.cpp is compiled by nvcc in GPU builds, and nvcc 13 rejects
++// Eigen's BDCSVD template. This file is compiled by the host C++ compiler only.
++#include <Eigen/Dense>
++
++namespace pbrt {
++
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis) {
++    Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
++    return svd.matrixV().leftCols(nbasis);
++}
++
++}  // namespace pbrt
+diff --git a/src/pbrt/gpu/memory.cpp b/src/pbrt/gpu/memory.cpp
+index 0cec0a9..4eb2871 100644
+--- a/src/pbrt/gpu/memory.cpp
++++ b/src/pbrt/gpu/memory.cpp
+@@ -61,8 +61,15 @@ void CUDATrackedMemoryResource::PrefetchToGPU() const {
+     LOG_VERBOSE("Prefetching %d allocations to GPU memory", allocations.size());
+     size_t bytes = 0;
+     for (auto iter : allocations) {
++#if CUDART_VERSION >= 13000  // CUDA 13: location struct + flags
++        cudaMemLocation loc = {};
++        loc.type = cudaMemLocationTypeDevice;
++        loc.id = deviceIndex;
++        CUDA_CHECK(cudaMemPrefetchAsync(iter.first, iter.second, loc, 0 /* flags */, 0 /* stream */));
++#else
+         CUDA_CHECK(
+             cudaMemPrefetchAsync(iter.first, iter.second, deviceIndex, 0 /* stream */));
++#endif
+         bytes += iter.second;
+     }
+     CUDA_CHECK(cudaDeviceSynchronize());
+diff --git a/src/pbrt/gpu/util.cpp b/src/pbrt/gpu/util.cpp
+index aa89707..097c39a 100644
+--- a/src/pbrt/gpu/util.cpp
++++ b/src/pbrt/gpu/util.cpp
+@@ -48,11 +48,13 @@ void GPUInit() {
+         CUDA_CHECK(cudaGetDeviceProperties(&deviceProperties, i));
+         CHECK(deviceProperties.canMapHostMemory);
+ 
++        int clockRateKHz = 0;  // cudaDeviceProp::clockRate was removed in CUDA 13
++        cudaDeviceGetAttribute(&clockRateKHz, cudaDevAttrClockRate, i);
+         std::string deviceString = StringPrintf(
+             "CUDA device %d (%s) with %f MiB, %d SMs running at %f MHz "
+             "with shader model %d.%d",
+             i, deviceProperties.name, deviceProperties.totalGlobalMem / (1024. * 1024.),
+-            deviceProperties.multiProcessorCount, deviceProperties.clockRate / 1000.,
++            deviceProperties.multiProcessorCount, clockRateKHz / 1000.,
+             deviceProperties.major, deviceProperties.minor);
+         LOG_VERBOSE("%s", deviceString);
+         devices += deviceString + "\n";
+diff --git a/src/pbrt/util/color.h b/src/pbrt/util/color.h
+index c045369..458456c 100644
+--- a/src/pbrt/util/color.h
++++ b/src/pbrt/util/color.h
+@@ -370,7 +370,7 @@ class RGBToSpectrumTable {
+     // RGBToSpectrumTable Public Constants
+     static constexpr int res = 64;
+ 
+-    using CoefficientArray = float[3][res][res][res][3];
++    using CoefficientArray = float[3][RGBToSpectrumTable::res][RGBToSpectrumTable::res][RGBToSpectrumTable::res][3];  // qualified: MSVC 19.5x
+ 
+     // RGBToSpectrumTable Public Methods
+     RGBToSpectrumTable(const float *zNodes, const CoefficientArray *coeffs)
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 385c0fc..f95d209 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -618,10 +618,18 @@ void WavefrontPathIntegrator::PrefetchGPUAllocations() {
+         // performance. (This makes it possible to use the values of things
+         // like WavefrontPathIntegrator::haveSubsurface to conditionally launch
+         // kernels according to what's in the scene...)
++#if CUDART_VERSION >= 13000  // CUDA 13: cudaMemAdvise takes a cudaMemLocation
++        cudaMemLocation loc = {};
++        loc.type = cudaMemLocationTypeDevice;
++        loc.id = deviceIndex;
++        CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetReadMostly, loc));
++        CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetPreferredLocation, loc));
++#else
+         CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetReadMostly,
+                                  /* ignored argument */ 0));
+         CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetPreferredLocation,
+                                  deviceIndex));
++#endif
+ 
+         // Copy all of the scene data structures over to GPU memory.  This
+         // ensures that there isn't a big performance hitch for the first batch

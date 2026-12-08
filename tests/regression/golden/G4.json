@@ -1,0 +1,5 @@
+{
+ "lint": [
+  "_regression_scene.pbrt: 0 errors, 0 warnings; film 1280x800 @ 256 spp; 1.42 M unique tris, 83200 instances, textures 84 MiB; 512000 queue slots; est. GPU memory 7.73 GiB (budget 12.6; safe PBRT_MAX_SAMPLES <= 851968), est. time 125 s"
+ ]
+}

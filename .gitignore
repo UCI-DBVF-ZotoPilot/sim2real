@@ -1,0 +1,17 @@
+# sim2real local repo (2026-12-08): code + versioned inputs only. No remote.
+.venv/
+__pycache__/
+*.pyc
+# generated: renders and written scenes (regenerable; moving to work/ in the refactor)
+scene/renders/
+scene/field_*/
+scene/paint_*/
+scene/sward_*/
+scene/payload_grass/
+scene/payload_pose/
+scene/payload_scene*/
+scene/_regression_scene/
+tests/regression/_out/
+work/
+# built by a separate session; added once it finishes
+vision/

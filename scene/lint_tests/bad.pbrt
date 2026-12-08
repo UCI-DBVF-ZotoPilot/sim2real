@@ -1,0 +1,14 @@
+Film "gbuffer" "integer xresolution" [64] "integer yresolution" [40] "string filename" "bad.exr"
+Sampler "halton" "integer pixelsamples" [16]
+WorldBegin
+Texture "w" "float" "wrinkled"
+Texture "smix" "spectrum" "mix" "spectrum tex1" [400 0.1 700 0.1] "spectrum tex2" [395 0.2 1005 0.2]
+MakeNamedMaterial "a" "string type" "diffuse" "spectrum reflectance" [395 0.5 1005 0.5]
+MakeNamedMaterial "b" "string type" "diffuse" "spectrum reflectance" [400 0.2 830 0.3]
+MakeNamedMaterial "m" "string type" "mix" "string materials" ["a" "b"] "texture amount" "w"
+ObjectBegin "o"
+  Shape "plymesh" "string filename" ["missing.ply"]
+  ObjectInstance "o"
+ObjectEnd
+Shape "cylinder" "float radius" [0.03] "float zmin" [-0.75] "float zmax" [0.75]
+LightSource "spot" "blackbody L" [5800]

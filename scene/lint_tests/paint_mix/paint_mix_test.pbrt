@@ -1,0 +1,24 @@
+Film "gbuffer" "integer xresolution" [96] "integer yresolution" [96] "string filename" "out.exr"
+Sampler "halton" "integer pixelsamples" [64]
+Integrator "path" "integer maxdepth" [5]
+Scale -1 1 1
+LookAt 0 0 3  0 0 0  0 1 0
+Camera "perspective" "float fov" [40]
+WorldBegin
+LightSource "distant" "point3 from" [0 0 1] "point3 to" [0 0 0] "spectrum L" [395 1 1005 1] "float scale" [3]
+Texture "dry" "float" "imagemap" "string filename" "textures/dry.png" "string encoding" "linear"
+Texture "paint_xy" "float" "imagemap" "string filename" "textures/paint_xy.png" "string encoding" "linear" "string mapping" "planar" "vector3 v1" [0.5 0 0] "vector3 v2" [0 0.5 0] "float udelta" [0.5] "float vdelta" [0.5]
+Texture "paint_z" "float" "imagemap" "string filename" "textures/paint_z.png" "string encoding" "linear" "string mapping" "planar" "vector3 v1" [0 0 5] "vector3 v2" [0 0 0] "float udelta" [0] "float vdelta" [0.5] "string wrap" "clamp"
+MakeNamedMaterial "leaf_g" "string type" "diffusetransmission" "spectrum reflectance" [395 .05 550 .14 680 .04 750 .45 1005 .45] "spectrum transmittance" [395 .01 550 .12 680 .02 750 .42 1005 .43]
+MakeNamedMaterial "leaf_d" "string type" "diffusetransmission" "spectrum reflectance" [395 .10 550 .22 700 .40 1005 .50] "spectrum transmittance" [395 .02 550 .12 700 .30 1005 .40]
+MakeNamedMaterial "paint" "string type" "diffuse" "spectrum reflectance" [395 .1 420 .85 1005 .85]
+MakeNamedMaterial "blade" "string type" "mix" "string materials" ["leaf_g" "leaf_d"] "texture amount" "dry"
+MakeNamedMaterial "blade_pin" "string type" "mix" "string materials" ["blade" "paint"] "texture amount" "paint_xy"
+MakeNamedMaterial "blade_p" "string type" "mix" "string materials" ["blade" "blade_pin"] "texture amount" "paint_z"
+AttributeBegin
+NamedMaterial "blade_p"
+Shape "bilinearmesh" "point3 P" [-0.9 -0.9 0.0 0.9 -0.9 0.0 -0.9 -0.5 0.0 0.9 -0.5 0.0]
+Shape "bilinearmesh" "point3 P" [-0.9 -0.45 0.03 0.9 -0.45 0.03 -0.9 -0.04999999999999999 0.03 0.9 -0.04999999999999999 0.03]
+Shape "bilinearmesh" "point3 P" [-0.9 0.0 0.06 0.9 0.0 0.06 -0.9 0.4 0.06 0.9 0.4 0.06]
+Shape "bilinearmesh" "point3 P" [-0.9 0.45000000000000007 0.12 0.9 0.45000000000000007 0.12 -0.9 0.8500000000000001 0.12 0.9 0.8500000000000001 0.12]
+AttributeEnd

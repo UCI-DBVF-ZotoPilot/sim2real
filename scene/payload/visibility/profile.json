@@ -1,0 +1,4423 @@
+{
+ "parts": [
+  "carbon plate_Part2",
+  "outer casing_Part1",
+  "bottom carbon plate_Part6",
+  "Payload top piece_Part1",
+  "payload funnel_Part2"
+ ],
+ "angles": {
+  "0": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.89
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "154-156mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "154-156mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 1.0
+    },
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 1.0
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 1.0
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 1.0
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.78
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.78
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.78
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.78
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.56
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.367,
+     "azimuth_cover": 0.28
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3842,
+     "azimuth_cover": 1.0
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3887,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3907,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4195,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "5": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "154-156mm": {
+     "z_m": 0.2,
+     "azimuth_cover": 0.67
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "154-156mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.5
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.5
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.44
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.39
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.3496,
+     "azimuth_cover": 0.44
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3838,
+     "azimuth_cover": 1.0
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4167,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.4279,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "10": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.94
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "154-156mm": {
+     "z_m": 0.21,
+     "azimuth_cover": 0.56
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "154-156mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.33
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.28
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.3499,
+     "azimuth_cover": 0.44
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3834,
+     "azimuth_cover": 1.0
+    },
+    "46-48mm": {
+     "z_m": 0.3866,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3887,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "15": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.89
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "48-50mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "116-118mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.06
+    },
+    "118-120mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "120-122mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "122-124mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "124-126mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "126-128mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "154-156mm": {
+     "z_m": 0.2286,
+     "azimuth_cover": 0.5
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "154-156mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.22
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.3492,
+     "azimuth_cover": 0.44
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3829,
+     "azimuth_cover": 1.0
+    },
+    "46-48mm": {
+     "z_m": 0.3866,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "20": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.83
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.83
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "48-50mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "50-52mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "106-108mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.11
+    },
+    "108-110mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "110-112mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "112-114mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "114-116mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "116-118mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "118-120mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "120-122mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "122-124mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "124-126mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "126-128mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "154-156mm": {
+     "z_m": 0.2489,
+     "azimuth_cover": 0.44
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "154-156mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.17
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.349,
+     "azimuth_cover": 0.44
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.382,
+     "azimuth_cover": 1.0
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "25": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.78
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 1.0
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.83
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.72
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "48-50mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "50-52mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "52-54mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.11
+    },
+    "100-102mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "102-104mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "104-106mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "106-108mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "108-110mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "110-112mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "112-114mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "114-116mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "116-118mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "118-120mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "120-122mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "122-124mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "124-126mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "126-128mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "154-156mm": {
+     "z_m": 0.2661,
+     "azimuth_cover": 0.39
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "156-158mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "158-160mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "160-162mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "162-164mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "164-166mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "166-168mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "168-170mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.349,
+     "azimuth_cover": 0.44
+    },
+    "96-98mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.06
+    },
+    "98-100mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.17
+    },
+    "100-102mm": {
+     "z_m": 0.3148,
+     "azimuth_cover": 0.22
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3812,
+     "azimuth_cover": 0.94
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    }
+   }
+  },
+  "30": {
+   "outer casing_Part1": {
+    "0-2mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "2-4mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "4-6mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.67
+    },
+    "6-8mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "8-10mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.61
+    },
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.56
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.5
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.44
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "48-50mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "50-52mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "52-54mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "54-56mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.11
+    },
+    "90-92mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.03
+    },
+    "92-94mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.06
+    },
+    "100-102mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "102-104mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "104-106mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "106-108mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "108-110mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "110-112mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "112-114mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "114-116mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "116-118mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "118-120mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "120-122mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "122-124mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "124-126mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "126-128mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "154-156mm": {
+     "z_m": 0.278,
+     "azimuth_cover": 0.39
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "170-172mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "172-174mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "174-176mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "176-178mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "178-180mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "180-182mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "182-184mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "184-186mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "186-188mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "188-190mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "190-192mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "192-194mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "194-196mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "196-198mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "198-200mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "200-202mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "202-204mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "204-206mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "206-208mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.11
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.3491,
+     "azimuth_cover": 0.44
+    },
+    "84-86mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.06
+    },
+    "86-88mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.11
+    },
+    "88-90mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.17
+    },
+    "90-92mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.22
+    },
+    "92-94mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.22
+    },
+    "94-96mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.28
+    },
+    "96-98mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.28
+    },
+    "98-100mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.28
+    },
+    "100-102mm": {
+     "z_m": 0.3149,
+     "azimuth_cover": 0.33
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3804,
+     "azimuth_cover": 0.89
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 0.94
+    },
+    "148-150mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 0.94
+    }
+   }
+  },
+  "37": {
+   "outer casing_Part1": {
+    "10-12mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "12-14mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.17
+    },
+    "14-16mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "16-18mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "18-20mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "20-22mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "22-24mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "24-26mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "26-28mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "28-30mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "30-32mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "32-34mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "34-36mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "36-38mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "38-40mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "40-42mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "42-44mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "44-46mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "46-48mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "48-50mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "50-52mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "52-54mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.28
+    },
+    "54-56mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.22
+    },
+    "56-58mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.11
+    },
+    "100-102mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "102-104mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "104-106mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "106-108mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "108-110mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "110-112mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "112-114mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "114-116mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "116-118mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "118-120mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "120-122mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "122-124mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "124-126mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "126-128mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "128-130mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "130-132mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "132-134mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "134-136mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "136-138mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "138-140mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "140-142mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "142-144mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.39
+    },
+    "144-146mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "146-148mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "148-150mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "150-152mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "152-154mm": {
+     "z_m": 0.3103,
+     "azimuth_cover": 0.33
+    },
+    "154-156mm": {
+     "z_m": 0.2904,
+     "azimuth_cover": 0.39
+    }
+   },
+   "bottom carbon plate_Part6": {
+    "208-210mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "210-212mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "212-214mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "214-216mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "216-218mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "218-220mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "220-222mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "222-224mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "224-226mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "226-228mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    },
+    "228-230mm": {
+     "z_m": 0.003,
+     "azimuth_cover": 0.06
+    }
+   },
+   "Payload top piece_Part1": {
+    "44-46mm": {
+     "z_m": 0.349,
+     "azimuth_cover": 0.44
+    },
+    "70-72mm": {
+     "z_m": 0.3224,
+     "azimuth_cover": 0.11
+    },
+    "72-74mm": {
+     "z_m": 0.3216,
+     "azimuth_cover": 0.17
+    },
+    "74-76mm": {
+     "z_m": 0.3206,
+     "azimuth_cover": 0.22
+    },
+    "76-78mm": {
+     "z_m": 0.3196,
+     "azimuth_cover": 0.22
+    },
+    "78-80mm": {
+     "z_m": 0.3188,
+     "azimuth_cover": 0.28
+    },
+    "80-82mm": {
+     "z_m": 0.3181,
+     "azimuth_cover": 0.28
+    },
+    "82-84mm": {
+     "z_m": 0.3174,
+     "azimuth_cover": 0.33
+    },
+    "84-86mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.33
+    },
+    "86-88mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.33
+    },
+    "88-90mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.39
+    },
+    "90-92mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.39
+    },
+    "92-94mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.39
+    },
+    "94-96mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.39
+    },
+    "96-98mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.39
+    },
+    "98-100mm": {
+     "z_m": 0.3167,
+     "azimuth_cover": 0.44
+    },
+    "100-102mm": {
+     "z_m": 0.3154,
+     "azimuth_cover": 0.39
+    }
+   },
+   "payload funnel_Part2": {
+    "44-46mm": {
+     "z_m": 0.3796,
+     "azimuth_cover": 0.97
+    },
+    "46-48mm": {
+     "z_m": 0.3865,
+     "azimuth_cover": 1.0
+    },
+    "48-50mm": {
+     "z_m": 0.3878,
+     "azimuth_cover": 1.0
+    },
+    "50-52mm": {
+     "z_m": 0.3888,
+     "azimuth_cover": 1.0
+    },
+    "52-54mm": {
+     "z_m": 0.3897,
+     "azimuth_cover": 1.0
+    },
+    "54-56mm": {
+     "z_m": 0.3906,
+     "azimuth_cover": 1.0
+    },
+    "56-58mm": {
+     "z_m": 0.3916,
+     "azimuth_cover": 1.0
+    },
+    "58-60mm": {
+     "z_m": 0.3925,
+     "azimuth_cover": 1.0
+    },
+    "60-62mm": {
+     "z_m": 0.3934,
+     "azimuth_cover": 1.0
+    },
+    "62-64mm": {
+     "z_m": 0.3944,
+     "azimuth_cover": 1.0
+    },
+    "64-66mm": {
+     "z_m": 0.3953,
+     "azimuth_cover": 1.0
+    },
+    "66-68mm": {
+     "z_m": 0.3962,
+     "azimuth_cover": 1.0
+    },
+    "68-70mm": {
+     "z_m": 0.3972,
+     "azimuth_cover": 1.0
+    },
+    "70-72mm": {
+     "z_m": 0.3981,
+     "azimuth_cover": 1.0
+    },
+    "72-74mm": {
+     "z_m": 0.399,
+     "azimuth_cover": 1.0
+    },
+    "74-76mm": {
+     "z_m": 0.4,
+     "azimuth_cover": 1.0
+    },
+    "76-78mm": {
+     "z_m": 0.4009,
+     "azimuth_cover": 1.0
+    },
+    "78-80mm": {
+     "z_m": 0.4018,
+     "azimuth_cover": 1.0
+    },
+    "80-82mm": {
+     "z_m": 0.4028,
+     "azimuth_cover": 1.0
+    },
+    "82-84mm": {
+     "z_m": 0.4037,
+     "azimuth_cover": 1.0
+    },
+    "84-86mm": {
+     "z_m": 0.4046,
+     "azimuth_cover": 1.0
+    },
+    "86-88mm": {
+     "z_m": 0.4056,
+     "azimuth_cover": 1.0
+    },
+    "88-90mm": {
+     "z_m": 0.4065,
+     "azimuth_cover": 1.0
+    },
+    "90-92mm": {
+     "z_m": 0.4074,
+     "azimuth_cover": 1.0
+    },
+    "92-94mm": {
+     "z_m": 0.4084,
+     "azimuth_cover": 1.0
+    },
+    "94-96mm": {
+     "z_m": 0.4093,
+     "azimuth_cover": 1.0
+    },
+    "96-98mm": {
+     "z_m": 0.4102,
+     "azimuth_cover": 1.0
+    },
+    "98-100mm": {
+     "z_m": 0.4112,
+     "azimuth_cover": 1.0
+    },
+    "100-102mm": {
+     "z_m": 0.4121,
+     "azimuth_cover": 1.0
+    },
+    "102-104mm": {
+     "z_m": 0.413,
+     "azimuth_cover": 1.0
+    },
+    "104-106mm": {
+     "z_m": 0.414,
+     "azimuth_cover": 1.0
+    },
+    "106-108mm": {
+     "z_m": 0.4149,
+     "azimuth_cover": 1.0
+    },
+    "108-110mm": {
+     "z_m": 0.4158,
+     "azimuth_cover": 1.0
+    },
+    "110-112mm": {
+     "z_m": 0.4168,
+     "azimuth_cover": 1.0
+    },
+    "112-114mm": {
+     "z_m": 0.4177,
+     "azimuth_cover": 1.0
+    },
+    "114-116mm": {
+     "z_m": 0.4186,
+     "azimuth_cover": 1.0
+    },
+    "116-118mm": {
+     "z_m": 0.4196,
+     "azimuth_cover": 1.0
+    },
+    "118-120mm": {
+     "z_m": 0.4205,
+     "azimuth_cover": 1.0
+    },
+    "120-122mm": {
+     "z_m": 0.4214,
+     "azimuth_cover": 1.0
+    },
+    "122-124mm": {
+     "z_m": 0.4224,
+     "azimuth_cover": 1.0
+    },
+    "124-126mm": {
+     "z_m": 0.4233,
+     "azimuth_cover": 1.0
+    },
+    "126-128mm": {
+     "z_m": 0.4242,
+     "azimuth_cover": 1.0
+    },
+    "128-130mm": {
+     "z_m": 0.4252,
+     "azimuth_cover": 1.0
+    },
+    "130-132mm": {
+     "z_m": 0.4261,
+     "azimuth_cover": 1.0
+    },
+    "132-134mm": {
+     "z_m": 0.427,
+     "azimuth_cover": 1.0
+    },
+    "134-136mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 1.0
+    },
+    "136-138mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "138-140mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "140-142mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 1.0
+    },
+    "142-144mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 0.94
+    },
+    "144-146mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 0.94
+    },
+    "146-148mm": {
+     "z_m": 0.4283,
+     "azimuth_cover": 0.94
+    },
+    "148-150mm": {
+     "z_m": 0.428,
+     "azimuth_cover": 0.89
+    }
+   }
+  }
+ }
+}

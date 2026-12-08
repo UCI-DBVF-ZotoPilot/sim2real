@@ -1,0 +1,70 @@
+{
+ "room": {
+  "folder": "20261207_183338_ae_room",
+  "summary": {
+   "mean": 93.69307844543458,
+   "median": 86.1875,
+   "centre_half": 77.96177893066405,
+   "centre_quarter": 60.98517993164062,
+   "p5": 23.0,
+   "p95": 176.0,
+   "clipped_pct": 0.00911712646484375,
+   "exposure_rb": -6.0,
+   "gain_rb": 0.0,
+   "drift_mean": -0.3912353515625
+  }
+ },
+ "edge_light": {
+  "folder": "20261207_183537_ae_edge_light",
+  "summary": {
+   "mean": 119.26761482238769,
+   "median": 133.125,
+   "centre_half": 143.27401892089844,
+   "centre_quarter": 161.34003759765625,
+   "p5": 59.265625,
+   "p95": 178.140625,
+   "clipped_pct": 0.0,
+   "exposure_rb": -9.0,
+   "gain_rb": 0.0,
+   "drift_mean": 0.7619335937500011
+  }
+ },
+ "upside_down": {
+  "folder": "20261207_184001_ae_upside_down",
+  "summary": {
+   "mean": 115.90631169128417,
+   "median": 132.0,
+   "centre_half": 129.23145666503905,
+   "centre_quarter": 148.39405175781252,
+   "p5": 59.0,
+   "p95": 181.0,
+   "clipped_pct": 0.14365386962890625,
+   "exposure_rb": -4.0,
+   "gain_rb": 0.0,
+   "drift_mean": -0.007054687500001933
+  }
+ },
+ "ipad_centre": {
+  "folder": "20261207_184913_ae_ipad_centre",
+  "summary": {
+   "mean": 83.04673126220703,
+   "median": 34.0,
+   "centre_half": 108.94006292724609,
+   "centre_quarter": 138.71015405273437,
+   "p5": 25.0,
+   "p95": 232.28125,
+   "clipped_pct": 0.18498382568359376,
+   "exposure_rb": -4.0,
+   "gain_rb": 0.0,
+   "drift_mean": 1.808250000000001
+  }
+ },
+ "model": {
+  "statistic": "power mean (mean z^p)^(1/p) of output DN, full frame",
+  "p": 2.5,
+  "target_dn": 126,
+  "scene_cv": 0.043,
+  "hysteresis": "119 vs 125 DN from bright vs dark start (same scene)",
+  "note": "4 indoor scenes; best of 12 statistics and 6 exponents tried (selection bias); exposure/gain readback does not update under AE"
+ }
+}

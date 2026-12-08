@@ -1,0 +1,14 @@
+{
+  "n_edges": 3652,
+  "s0_px": 0.4314652786910996,
+  "G_px_m": 0.3125979246945789,
+  "focus_m": 0.6702253326894042,
+  "predicted_sigma_px": {
+    "0.3": 0.7193478907510541,
+    "1.0": 0.4580606746694846,
+    "3.0": 0.5633443421185657,
+    "9.14": 0.6107081273896006
+  },
+  "overshoot_median": 0.005555291679267801,
+  "caveats": "upper bound: gamma-encoded, sharpened, matte-protector blur on target, 0.22-0.8 m only"
+}

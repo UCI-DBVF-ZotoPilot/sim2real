@@ -1,0 +1,133 @@
+function exrFile = piRenderLocalWin(thisR)
+% piRenderLocalWin - the render step of ISET3d's local render, for native Windows.
+%
+% ISET3d's local render (docker/@isetdocker/render.m, "Running locally") mounts the Windows
+% workDir as C:\...:C:\... and passes Windows paths to pbrt inside the Linux container, so it
+% fails on native Windows (its docs support Windows via MATLAB inside WSL2). This does the same
+% step - pbrt on the written scene, output to <output folder>/renderings/<name>.exr.
+%
+% Two backends:
+%   * native Windows pbrt.exe (default when present; PBRT_EXE overrides the path). Same source as
+%     ISET's GPU image (ISET/scienstanford pbrt-v4 @ db02147) + upstream's MSVC device-miscompile
+%     workaround (mmp/pbrt-v4 b3428aa), built for sm_120 with CUDA 12.9 + MSVC 14.44 by
+%     %USERPROFILE%\projects\pbrt-v4-cu129\build_win_gpu_cu129.cmd. Device: PBRT_DEVICE=gpu|cpu;
+%     default picks by samples per pixel. The GPU has ~12 s of fixed overhead per frame (CUDA/OptiX
+%     init, managed-memory traffic on Windows) but renders ~4.5x faster, so it wins above ~80 spp
+%     (1280x800 payload scene: 32 spp CPU 8 s / GPU 15.5 s; 256 spp CPU 69 s / GPU 27 s).
+%   * Docker (PBRT_EXE=docker, or no exe): image/device from the ISETDocker prefs, /scene mount.
+% Call piWrite(thisR) first; read the result with readRadianceEXR.
+%
+% GPU safety (every launch): lint_pbrt_gpu.py on the written scene (allowlisted features only,
+% memory/time budgets) -> gpu_preflight.ps1 for GPU runs (no other pbrt, nvidia-smi responsive,
+% no driver errors since boot, free VRAM) -> pbrt with PBRT_MAX_SAMPLES -> peak VRAM logged.
+% There is deliberately no timeout or kill: never terminate a GPU pbrt (see RESUME.md).
+
+sceneDir = thisR.get('output folder');
+[~, base] = fileparts(thisR.get('output file'));
+if ~isfolder(fullfile(sceneDir, 'renderings')), mkdir(fullfile(sceneDir, 'renderings')); end
+exrFile = fullfile(sceneDir, 'renderings', [base '.exr']);
+
+exe = getenv('PBRT_EXE');
+if isempty(exe)
+    % NIR build first (395-1005 nm, 61 bands: the B0332 has no IR-cut filter), else visible-only.
+    exe = '%USERPROFILE%\projects\pbrt-v4-cu129\build_nir\pbrt.exe';
+    if ~isfile(exe), exe = '%USERPROFILE%\projects\pbrt-v4-cu129\build\pbrt.exe'; end
+end
+if strcmpi(exe, 'docker') || ~isfile(exe), exe = ''; end
+if ~isempty(exe)
+    dev = lower(getenv('PBRT_DEVICE'));
+    if isempty(dev)
+        if thisR.get('rays per pixel') >= 80, dev = 'gpu'; else, dev = 'cpu'; end
+    end
+    here = fileparts(mfilename('fullpath'));
+    python = fullfile(here, '..', '.venv', 'Scripts', 'python.exe');
+    bands = 31; if contains(exe, 'build_nir'), bands = 61; end
+    % GPU-safety gates (sim2real/RESUME.md "GPU safety"). Every launch, CPU or GPU:
+    %  1. lint the exact file pbrt will read: allowlisted features only, known crashers, spectral
+    %     range, memory/time budgets (scene/lint_pbrt_gpu.py)
+    %  2. cap pbrt's wavefront queues (PBRT_MAX_SAMPLES; our patch) so memory stays in budget
+    % pbrt's own default (1M wavefront slots); the lint refuses scenes whose estimate exceeds the
+    % 12.8 GiB budget (user 2026-12-07; was 524288 under a 9.6 GiB budget). Env overrides.
+    maxSamples = str2double(getenv('PBRT_MAX_SAMPLES')); if isnan(maxSamples), maxSamples = 1048576; end
+    [st, out] = system(sprintf('"%s" "%s" "%s" --bands %d --max-samples %d', python, ...
+        fullfile(here, 'lint_pbrt_gpu.py'), fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+    safe = sscanf(regexp(out, 'set PBRT_MAX_SAMPLES <= \d+', 'match', 'once'), 'set PBRT_MAX_SAMPLES <= %d');
+    if st ~= 0 && ~isempty(safe) && isempty(getenv('PBRT_MAX_SAMPLES'))
+        maxSamples = safe;                                  % largest cap the lint accepts for this scene
+        [st, out] = system(sprintf('"%s" "%s" "%s" --bands %d --max-samples %d', python, ...
+            fullfile(here, 'lint_pbrt_gpu.py'), fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+    end
+    fprintf('[lint] %s', out);
+    if st ~= 0, error('piRenderLocalWin: GPU-safety lint failed, not rendering (see [lint] above)'); end
+    estGiB = sscanf(regexp(out, 'est\. GPU memory [\d.]+', 'match', 'once'), 'est. GPU memory %f');
+    % host RAM gate, CPU and GPU: physical RAM and commit charge must fit the job + 4 GiB
+    % (2026-12-06: host RAM hit 99% with the disk paging; WDDM managed memory also needs host backing)
+    need = 0; if ~isempty(estGiB), need = estGiB; end
+    [~, hp] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" -NeedGiB %.2f', ...
+        fullfile(here, 'host_preflight.ps1'), need));
+    hp = strtrim(hp); fprintf('[host] %s\n', hp);
+    if ~startsWith(hp, 'OK'), error('piRenderLocalWin: host preflight failed: %s', hp); end
+    if strcmp(dev, 'gpu')
+        % 3. preflight: no other pbrt, nvidia-smi responsive, no driver errors since boot, free memory
+        [~, pf] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s"', ...
+            fullfile(here, 'gpu_preflight.ps1')));
+        pf = strtrim(pf); fprintf('[preflight] %s\n', pf);
+        if ~startsWith(pf, 'OK'), error('piRenderLocalWin: GPU preflight failed: %s', pf); end
+        mem = sscanf(pf(4:end), '%f %f');                         % used, total MiB
+        % overflow model (user 2026-12-07): the estimate x 1.25 plus what is already in use must fit
+        if ~isempty(estGiB) && (mem(1) + 1.25 * estGiB * 1024) > mem(2)
+            error('piRenderLocalWin: 1.25 x %.1f GiB estimated + %.1f GiB in use > %.1f GiB VRAM', ...
+                estGiB, mem(1) / 1024, mem(2) / 1024);
+        end
+        devFlag = '--gpu ';
+    else
+        devFlag = '';
+    end
+    % run from the scene folder: the scene includes geometry by relative path. NO timeout and no
+    % kill path: terminating pbrt mid-GPU-render wedged the NVIDIA driver on 2026-12-06. Frames are
+    % kept short by the lint's time budget so that waiting for one is always acceptable.
+    cmd = sprintf('cd /d "%s" && set PBRT_MAX_SAMPLES=%d&& "%s" %s--outfile "%s" "%s.pbrt"', ...
+        sceneDir, maxSamples, exe, devFlag, exrFile, base);
+else
+    image = getpref('ISETDocker', 'dockerImage');
+    if strcmpi(getpref('ISETDocker', 'device'), 'gpu')
+        gpu = sprintf('--gpus device=%s ', getpref('ISETDocker', 'deviceID'));
+        pbrtDev = '--gpu ';
+    else
+        gpu = ''; pbrtDev = '';
+    end
+    cmd = sprintf(['docker run --rm --env NVIDIA_DRIVER_CAPABILITIES=compute,graphics,utility %s' ...
+        '-v "%s:/scene" -w /scene %s pbrt %s--outfile /scene/renderings/%s.exr /scene/%s.pbrt'], ...
+        gpu, sceneDir, image, pbrtDev, base, base);
+end
+fprintf('[render] %s\n', cmd);
+% Peak GPU memory during GPU renders: one long-lived nvidia-smi sampler (a single NVML session,
+% not repeated launches), stopped after pbrt exits. Logged to renders/vram_log.csv to recalibrate
+% the lint's memory model against reality.
+sampling = ~isempty(exe) && strcmp(dev, 'gpu');
+if sampling
+    vfile = [tempname '.csv'];
+    % stdout redirect, not -f: nvidia-smi's -f file is only flushed on a clean exit (tested 2026-12-06)
+    system(sprintf('start "" /b cmd /c "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 500 > "%s""', vfile));
+end
+t = tic;
+[status, out] = system(cmd);
+el = toc(t);
+fprintf('[render] pbrt finished in %.1f s (status %d)\n', el, status);
+w = regexp(out, '\[sim2real\][^\n]*', 'match', 'once'); if ~isempty(w), fprintf('[render] %s\n', w); end
+if sampling
+    % stop only the sampler we started (nvidia-smi holds no CUDA context; pbrt has already exited)
+    system('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''nvidia-smi.exe''\" | Where-Object { $_.CommandLine -match ''-lms 500'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"');
+    v = []; if isfile(vfile), v = readmatrix(vfile); delete(vfile); end
+    if ~isempty(v)
+        fprintf('[render] GPU memory: peak %.0f MiB in use (lint estimate %.2f GiB for pbrt)\n', max(v), estGiB);
+        logf = fullfile(here, 'renders', 'vram_log.csv');
+        newf = ~isfile(logf); fid = fopen(logf, 'a');
+        if newf, fprintf(fid, 'time,scene,bands,max_samples,est_gib,peak_mib,baseline_mib,seconds\n'); end
+        fprintf(fid, '%s,%s,%d,%d,%.3f,%.0f,%.0f,%.1f\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'), base, bands, ...
+            maxSamples, estGiB, max(v), mem(1), el);
+        fclose(fid);
+    end
+end
+if status ~= 0, error('pbrt render failed:\n%s', out); end
+end

@@ -1,0 +1,195 @@
+function T = twinRender(thisR, outDir, opts)
+% twinRender - render a recipe with PBRT and pass it through the B0332/OV9281 twin.
+%
+%   T = twinRender(thisR, outDir, opts)
+%
+% The chain (shared by render_payload.m and render_field.m):
+%   1. overscan render at the calibrated focal length (piWrite -> piRenderLocalWin -> readRadianceEXR)
+%   2. radiance scaling: opts.meanLuminance (cd/m^2, ISET3d's default style) or opts.radianceScale
+%      (absolute, from a white-reference calibration; meanLuminance must then be -1)
+%   3. calibrated lens distortion warp onto the real pixel grid (distortion/map_WxH.mat)
+%   4. Gaussian blur from the measured defocus fit at opts.distance_m
+%   5. OV9281 sensor + measured tone curve; exposure from the camera's measured AE (power mean of
+%      output DN at 126); toneCurve=false or aeTarget=0 restore the old linear / 60%-of-well model
+% Writes outDir/1_scene_radiance.png and 2_sensor_dn.png; returns scene, oi, sensor, dn.
+%
+% opts: W, H (default 1280x800), spp (32), distance_m (required), meanLuminance (6000),
+%       radianceScale (1), exposure_s ([] = auto as above)
+
+arguments
+    thisR
+    outDir char
+    opts.W (1,1) double = 1280
+    opts.H (1,1) double = 800
+    opts.spp (1,1) double = 32
+    opts.distance_m (1,1) double
+    opts.meanLuminance (1,1) double = 6000
+    opts.radianceScale (1,1) double = 1
+    opts.exposure_s double = []
+    opts.exr char = ''              % existing render (same recipe/pose): skip pbrt
+    opts.maxWave (1,1) double = Inf % drop bands above this (NIR ablation: 700 = a visible-only render)
+    opts.toneCurve (1,1) logical = true  % measured B0332 output curve (false = linear, pre-2026-12-07)
+    opts.aeTarget (1,1) double = 126     % measured camera AE: power mean of output DN (0 = old 60%-of-well AE)
+    opts.aePower (1,1) double = 2.5
+    opts.sGain (1,1) double = 1          % x electrons->s: analog gain (~x10.5 at gain 100) or conversion-gain error
+    opts.gamma (1,1) double = 100        % UVC GAMMA, approx. z' = 255 (z/255)^(100/GAMMA) (tone_probe.json)
+end
+here = fileparts(mfilename('fullpath'));
+if ~isfolder(outDir), mkdir(outDir); end
+W = opts.W; H = opts.H;
+
+thisR.set('rays per pixel', opts.spp);
+% Overscan: the real optical centre is off-centre (+15, +9 px) and the lens distorts, so ~2% of
+% the real image lies outside a WxH pinhole render. Render a margin at the same focal length;
+% the warp below resamples it onto the real pixel grid (scene/distortion_map.py).
+fov0 = thisR.get('fov');                                  % short axis, as the scene was written
+fRender = (H / 2) / tand(fov0 / 2);
+pad = round([W H] / 40);
+thisR.set('film resolution', [W H] + 2 * pad);
+thisR.set('fov', 2 * atand((H / 2 + pad(2)) / fRender));
+
+if isempty(opts.exr)
+    piWrite(thisR);
+    if strcmpi(thisR.get('exporter'), 'copy') && ~isempty(thisR.lights)
+        piLightWrite(thisR);                              % 'Copy' recipes: lights file (render_field.m)
+    end
+    exr = piRenderLocalWin(thisR);
+else
+    exr = opts.exr;
+end
+% piEXR2ISET's steps, but any band count (31 visible, or 61 = 400-1000 nm from the NIR build)
+scene = readRadianceEXR(exr, thisR);
+thisR.set('fov', fov0);                                   % leave the recipe as we found it
+thisR.set('film resolution', [W H]);
+if isfinite(opts.maxWave)
+    keep = sceneGet(scene, 'wave') <= opts.maxWave;
+    ph = sceneGet(scene, 'photons'); w0 = sceneGet(scene, 'wave'); fov = sceneGet(scene, 'fov');
+    scene = sceneCreate('empty');                          % sceneSet('wave') would interpolate
+    scene = sceneSet(scene, 'wavelength', w0(keep));
+    scene = sceneSet(scene, 'photons', ph(:, :, keep));
+    scene = sceneSet(scene, 'depth map', ones(size(ph, 1), size(ph, 2)));
+    scene = sceneSet(scene, 'fov', fov);
+end
+if opts.meanLuminance > 0
+    scene = sceneAdjustLuminance(scene, opts.meanLuminance);    % luminance uses 400-700 nm only
+end
+if opts.radianceScale ~= 1
+    scene = sceneSet(scene, 'photons', sceneGet(scene, 'photons') * opts.radianceScale);
+end
+
+M = load(fullfile(here, 'distortion', sprintf('map_%dx%d.mat', W, H)));
+if abs(M.Krender(1, 1) - fRender) > 0.01
+    error('distortion map was made for f = %.2f px, render uses %.2f: rerun distortion_map.py', ...
+        M.Krender(1, 1), fRender);
+end
+ph = sceneGet(scene, 'photons');
+warped = zeros(H, W, size(ph, 3));
+for k = 1:size(ph, 3)
+    warped(:, :, k) = interp2(ph(:, :, k), double(M.mapx) + 1 + pad(1), double(M.mapy) + 1 + pad(2), ...
+        'linear', 0);
+end
+scene = sceneSet(scene, 'photons', warped);
+scene = sceneSet(scene, 'fov', 2 * atand((W / 2) / fRender));   % ISETCam: horizontal fov
+imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
+
+% Optics: f = 914.7 px * 3 um (calibrated; datasheet EFL 2.8 mm), f/2.8 (Arducam datasheet),
+% measured Gaussian blur at this distance:
+% sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (optics/edge_sharpness.py; extrapolated past 0.8 m).
+oi = oiCreate('psf');
+oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
+ES = jsondecode(fileread(fullfile(here, '..', 'optics', 'results', 'edge_sharpness', 'summary.json')));
+z = max(opts.distance_m, 0.2);
+sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
+% That blur was measured on an iPad (an LCD emits no NIR), i.e. at ~550 nm. Diffraction grows with
+% wavelength (Gaussian fit to the Airy core: sigma = 0.42 lambda N), so swap the 550 nm diffraction
+% term for each band's in quadrature. NIR focus shift of the lens is NOT modelled (prompt 02
+% measures it). sensor/SPEC_AUDIT.md.
+wv = oiGet(oi, 'wave'); nW = numel(wv);
+kDiff = 0.42 * 2.8 / 3.0;                                 % px per um of wavelength (f/2.8, 3 um pixels)
+sigmaW = sqrt(max(sigma_px^2 + kDiff^2 * ((wv(:)' / 1000).^2 - 0.55^2), 0.01));
+optics = siSynthetic('gaussian', oi, sigmaW * 3, ones(1, nW));
+optics = opticsSet(optics, 'focal length', 914.7 * 3e-6);
+optics = opticsSet(optics, 'fnumber', 2.8);
+oi = oiSet(oi, 'optics', optics);
+oi = oiSet(oi, 'optics model', 'shiftInvariant');
+oi = oiSet(oi, 'compute method', 'opticsotf');
+oi = oiSet(oi, 'optics offaxis method', 'skip');          % until flat frames measure falloff
+oi = oiCompute(oi, scene, 'crop', true);
+
+sensor = ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
+p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
+sensor = sensorSet(sensor, 'pixel size constant fill factor', [p p]);
+sensor = sensorSet(sensor, 'size', [H W]);
+sensor = sensorSet(sensor, 'auto exposure', false);
+if opts.toneCurve
+    % The B0332 outputs YUY2 only, through an internal tone curve (no raw mode): z = f(s), s = linear
+    % signal above the pedestal (sensor/fit_tone_curve.py, gain 0, GAMMA 100 / CONTRAST 32, VALIDATION
+    % §4). f is measured up to s = 40; it is extended linearly to the gain-0 plateau, 243 DN, which the
+    % flats reach by s = 62 (7.8 ms). PLACEHOLDER scale until the outdoor grey card: the model's
+    % signal at the swing (full well) maps to s = 62. With the camera's AE (below) the frame's DN
+    % does not depend on that scale; only exposure time and noise do.
+    TC = jsondecode(fileread(fullfile(here, '..', 'sensor', 'results', 'tone_curve.json')));
+    sClip = 62;
+    sN = [TC.s_nodes(:); sClip]; zN = [TC.z_nodes(:); 243];
+    blackDN = TC.black;
+    fwell = sensorGet(sensor, 'pixel well capacity');
+    sPerE = 256 / fwell / (256 - blackDN) * sClip * opts.sGain;   % electrons -> s (x analog gain)
+    gam = @(z) 255 * (z / 255) .^ (100 / opts.gamma);    % GAMMA control on top of the default curve
+end
+if isempty(opts.exposure_s)
+    w = oiGet(oi, 'wave');
+    qe = sensorGet(sensor, 'spectral qe');                % pixel QE x colour filter x IR filter
+    rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * (w(2) - w(1)) * ...
+        prod(sensorGet(sensor, 'pixel size')) * sensorGet(sensor, 'pixel fill factor');
+    if opts.toneCurve && opts.aeTarget > 0
+        % The camera's own AE, MEASURED (sensor/ae_probe.py, 4 indoor scenes, VALIDATION §5): it holds
+        % the power mean (mean z^2.5)^(1/2.5) of the output frame at ~126 DN (scene-to-scene CV 4%,
+        % hysteresis ~5%). Solve for t on the noise-free frame by bisection in log t.
+        % AE meters the default-GAMMA output (measured at GAMMA 100 only; at GAMMA 500 the black level
+        % alone is ~156 DN, above the target, so metering after GAMMA would drive t to 0)
+        zOf = @(t) interp1(sN, zN, min(rate(:) * t * sPerE, sClip), 'linear');
+        pm = @(t) mean(zOf(t) .^ opts.aePower) ^ (1 / opts.aePower);
+        lo = log(1e-7); hi = log(1);
+        for k = 1:50
+            mid = (lo + hi) / 2;
+            if pm(exp(mid)) < opts.aeTarget, lo = mid; else, hi = mid; end
+        end
+        opts.exposure_s = exp((lo + hi) / 2);
+    else
+        opts.exposure_s = 0.6 * sensorGet(sensor, 'pixel well capacity') / median(rate(:));
+    end
+end
+sensor = sensorSet(sensor, 'exp time', opts.exposure_s);
+sensor = sensorCompute(sensor, oi);
+% Dark fixed pattern MEASURED on this B0332 (sensor/analyze_dark.py, 80 dark frames at gain 0):
+% 2.1 DN rms, mostly column stripes (1.87 DN) and rows (0.80 DN). ISETCam's DSNU is i.i.d. per
+% pixel and has no row FPN, so the measured map is added here, in volts before quantization, and
+% not to pixels already at the swing (an ADC clips after the offset).
+F = load(fullfile(here, '..', 'sensor', 'results', 'dark_fpn.mat'), 'fpn_g000');
+fpn = double(F.fpn_g000);
+if ~isequal(size(fpn), [H W]), fpn = imresize(fpn, [H W], 'box'); end
+vs = sensorGet(sensor, 'pixel voltage swing');
+v = sensorGet(sensor, 'volts');
+sat = v >= vs;
+if opts.toneCurve
+    % tone curve (set up above); the dark FPN map was measured in output DN, so it goes after f
+    sig = max(v / vs * 256 - blackDN, 0);                 % model linear signal, DN above black
+    s = sig / (256 - blackDN) * sClip * opts.sGain;       % (read noise scales with sGain too: pessimistic)
+    zc = gam(interp1(sN, zN, min(s, sClip), 'linear'));
+    zc(sat | s >= sClip) = 243;
+    dn = min(max(round(zc + fpn .* ~(sat | s >= sClip)), 0), 243);   % gain-0 output plateau
+    sensor = sensorSet(sensor, 'dv', dn);
+else
+    v = min(max(v + fpn * vs / 256, 0), vs);
+    v(sat) = vs;
+    sensor = sensorSet(sensor, 'volts', v);
+    sensor = sensorSet(sensor, 'dv', round(v / vs * 256));   % ISETCam's quantizer (analog2digital.m)
+    dn = min(sensorGet(sensor, 'dv'), 255);                % ISETCam can return 256 (step = swing/2^8)
+end
+imwrite(uint8(dn), fullfile(outDir, '2_sensor_dn.png'));
+
+fprintf('[twin] distance %.2f m: blur sigma %.2f px; scene mean %.0f cd/m2; exposure %.3f ms; DN mean %.1f [%d %d]\n', ...
+    z, sigma_px, sceneGet(scene, 'mean luminance'), 1000 * opts.exposure_s, mean(dn(:)), min(dn(:)), max(dn(:)));
+T = struct('scene', scene, 'oi', oi, 'sensor', sensor, 'dn', dn, 'sigma_px', sigma_px, ...
+    'exposure_s', opts.exposure_s, 'exr', exr);
+end

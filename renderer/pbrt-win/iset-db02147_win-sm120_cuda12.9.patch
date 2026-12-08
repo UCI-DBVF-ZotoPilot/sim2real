@@ -1,0 +1,364 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ab5bb8e..830ad96 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -529,6 +529,7 @@ set (PBRT_SOURCE
+   src/pbrt/bxdfs.cpp
+   src/pbrt/cameras.cpp
+   src/pbrt/film.cpp
++  src/pbrt/film_basis.cpp
+   src/pbrt/filters.cpp
+   src/pbrt/interaction.cpp
+   src/pbrt/lights.cpp
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index fb6ac16..b25f549 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -32,6 +32,10 @@
+ #include <vector>
+ #include <Eigen/Dense>
+ 
++namespace pbrt {
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis);  // film_basis.cpp
++}
++
+ 
+ using namespace std;
+ 
+@@ -511,7 +515,7 @@ void RGBFilm::AddSplat(Point2f p, SampledSpectrum L, const SampledWavelengths &l
+     RGB rgb = sensor->ToSensorRGB(L, lambda);
+ 
+     // Optionally clamp sensor RGB value
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     if (m > maxComponentValue)
+         rgb *= maxComponentValue / m;
+ 
+@@ -549,7 +553,7 @@ Image RGBFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     ParallelFor2D(pixelBounds, [&](Point2i p) {
+         RGB rgb = GetPixelRGB(p, splatScale);
+ 
+-        if (writeFP16 && std::max({rgb.r, rgb.g, rgb.b}) > 65504) {
++        if (writeFP16 && std::max(rgb.r, std::max(rgb.g, rgb.b)) > 65504) {
+             if (rgb.r > 65504)
+                 rgb.r = 65504;
+             if (rgb.g > 65504)
+@@ -598,7 +602,7 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
+                             const SampledWavelengths &lambda,
+                             const VisibleSurface *visibleSurface, Float weight) {
+     RGB rgb = sensor->ToSensorRGB(L, lambda);
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     if (m > maxComponentValue)
+         rgb *= maxComponentValue / m;
+ 
+@@ -703,7 +707,7 @@ void GBufferFilm::AddSplat(Point2f p, SampledSpectrum v,
+     // NOTE: same code as RGBFilm::AddSplat()...
+     CHECK(!v.HasNaNs());
+     RGB rgb = sensor->ToSensorRGB(v, lambda);
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     if (m > maxComponentValue)
+         rgb *= maxComponentValue / m;
+ 
+@@ -993,13 +997,8 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     });
+     // if writeSpectralBasis is enabled, coefficients file needs to written out seperately
+     if (writeBasis) {
+-        Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
+-        Eigen::MatrixXf basis = svd.matrixV();
+-        Eigen::MatrixXf new_basis(basis.rows(), nbasis);
+-
+-        for (int i = 0; i < nbasis; ++i) {
+-            new_basis.col(i) = basis.col(i);
+-        }
++        // SVD lives in film_basis.cpp (host compiler): nvcc on Windows rejects Eigen's BDCSVD template
++        Eigen::MatrixXf new_basis = SpectralBasisTopN(spectralData, nbasis);
+ 
+ 
+         Eigen::MatrixXf coef = spectralData * new_basis;
+@@ -1177,7 +1176,7 @@ void SpectralFilm::AddSplat(Point2f p, SampledSpectrum L,
+     RGB rgb = sensor->ToSensorRGB(L, lambda);
+ 
+     // Optionally clamp sensor RGB value
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     if (m > maxComponentValue)
+         rgb *= maxComponentValue / m;
+ 
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 04d3915..f3edb17 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -244,7 +244,7 @@ class RGBFilm : public FilmBase {
+         RGB rgb = sensor->ToSensorRGB(L, lambda);
+ 
+         // Optionally clamp sensor RGB value
+-        Float m = std::max({rgb.r, rgb.g, rgb.b});
++        Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+         if (m > maxComponentValue)
+             rgb *= maxComponentValue / m;
+ 
+@@ -454,7 +454,7 @@ class SpectralFilm : public FilmBase {
+         RGB rgb = sensor->ToSensorRGB(L, lambda);
+ 
+         // Optionally clamp sensor RGB value
+-        Float m = std::max({rgb.r, rgb.g, rgb.b});
++        Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+         if (m > maxComponentValue)
+             rgb *= maxComponentValue / m;
+ 
+diff --git a/src/pbrt/film_basis.cpp b/src/pbrt/film_basis.cpp
+new file mode 100644
+index 0000000..6e793e4
+--- /dev/null
++++ b/src/pbrt/film_basis.cpp
+@@ -0,0 +1,13 @@
++// film_basis.cpp - host-only SVD for the spectral-basis film output (scienstanford fork feature).
++// Split out of film.cpp because film.cpp is compiled by nvcc in GPU builds, and nvcc 13 rejects
++// Eigen's BDCSVD template. This file is compiled by the host C++ compiler only.
++#include <Eigen/Dense>
++
++namespace pbrt {
++
++Eigen::MatrixXf SpectralBasisTopN(const Eigen::MatrixXf &spectralData, int nbasis) {
++    Eigen::BDCSVD<Eigen::MatrixXf> svd(spectralData, Eigen::ComputeThinV);
++    return svd.matrixV().leftCols(nbasis);
++}
++
++}  // namespace pbrt
+diff --git a/src/pbrt/lights.cpp b/src/pbrt/lights.cpp
+index eb4b5b7..913a6ce 100644
+--- a/src/pbrt/lights.cpp
++++ b/src/pbrt/lights.cpp
+@@ -385,8 +385,9 @@ pstd::optional<LightBounds> ProjectionLight::Bounds() const {
+     Float sum = 0;
+     for (int v = 0; v < image.Resolution().y; ++v)
+         for (int u = 0; u < image.Resolution().x; ++u)
+-            sum += std::max({image.GetChannel({u, v}, 0), image.GetChannel({u, v}, 1),
+-                             image.GetChannel({u, v}, 2)});
++            sum += std::max(image.GetChannel({u, v}, 0),
++                            std::max(image.GetChannel({u, v}, 1),
++                                     image.GetChannel({u, v}, 2)));
+     Float phi = scale * sum / (image.Resolution().x * image.Resolution().y);
+ 
+     Point3f pCorner(screenBounds.pMax.x, screenBounds.pMax.y, 0);
+diff --git a/src/pbrt/shapes.cpp b/src/pbrt/shapes.cpp
+index f765bae..4c2a46f 100644
+--- a/src/pbrt/shapes.cpp
++++ b/src/pbrt/shapes.cpp
+@@ -1124,7 +1124,7 @@ DirectionCone BilinearPatch::NormalBounds() const {
+ 
+     // Compute average normal and return normal bounds for patch
+     Vector3f n = Normalize(n00 + n10 + n01 + n11);
+-    Float cosTheta = std::min({Dot(n, n00), Dot(n, n01), Dot(n, n10), Dot(n, n11)});
++    Float cosTheta = std::min(std::min(Dot(n, n00), Dot(n, n01)), std::min(Dot(n, n10), Dot(n, n11)));
+     return DirectionCone(n, Clamp(cosTheta, -1, 1));
+ }
+ 
+diff --git a/src/pbrt/util/color.h b/src/pbrt/util/color.h
+index c045369..bf51abc 100644
+--- a/src/pbrt/util/color.h
++++ b/src/pbrt/util/color.h
+@@ -364,13 +364,18 @@ class RGBSigmoidPolynomial {
+     Float c0, c1, c2;
+ };
+ 
++// Namespace scope, not a class member: recent MSVC build tools reject a member
++// used as an array extent in a member type-alias (CoefficientArray below).
++inline constexpr int RGBToSpectrumTableRes = 64;
++
+ // RGBToSpectrumTable Definition
+ class RGBToSpectrumTable {
+   public:
+     // RGBToSpectrumTable Public Constants
+-    static constexpr int res = 64;
++    static constexpr int res = RGBToSpectrumTableRes;
+ 
+-    using CoefficientArray = float[3][res][res][res][3];
++    using CoefficientArray = float[3][RGBToSpectrumTableRes][RGBToSpectrumTableRes]
++                                  [RGBToSpectrumTableRes][3];
+ 
+     // RGBToSpectrumTable Public Methods
+     RGBToSpectrumTable(const float *zNodes, const CoefficientArray *coeffs)
+diff --git a/src/pbrt/util/math.h b/src/pbrt/util/math.h
+index 3574318..5ae3eac 100644
+--- a/src/pbrt/util/math.h
++++ b/src/pbrt/util/math.h
+@@ -886,8 +886,11 @@ class Interval {
+                        MulRoundDown(low, i.high), MulRoundDown(high, i.high)};
+         Float hp[4] = {MulRoundUp(low, i.low), MulRoundUp(high, i.low),
+                        MulRoundUp(low, i.high), MulRoundUp(high, i.high)};
+-        return {std::min({lp[0], lp[1], lp[2], lp[3]}),
+-                std::max({hp[0], hp[1], hp[2], hp[3]})};
++        // std::min/max's initializer_list overload (...) miscompiles
++        // in device code on recent MSVC build tools causing black GPU
++        // image; Use binary min/max. See mmp/pbrt-v4#495.
++        return {std::min(std::min(lp[0], lp[1]), std::min(lp[2], lp[3])),
++                std::max(std::max(hp[0], hp[1]), std::max(hp[2], hp[3]))};
+     }
+ 
+     PBRT_CPU_GPU
+@@ -967,8 +970,8 @@ inline Interval Interval::operator/(Interval i) const {
+                         DivRoundDown(low, i.high), DivRoundDown(high, i.high)};
+     Float highQuot[4] = {DivRoundUp(low, i.low), DivRoundUp(high, i.low),
+                          DivRoundUp(low, i.high), DivRoundUp(high, i.high)};
+-    return {std::min({lowQuot[0], lowQuot[1], lowQuot[2], lowQuot[3]}),
+-            std::max({highQuot[0], highQuot[1], highQuot[2], highQuot[3]})};
++    return {std::min(std::min(lowQuot[0], lowQuot[1]), std::min(lowQuot[2], lowQuot[3])),
++            std::max(std::max(highQuot[0], highQuot[1]), std::max(highQuot[2], highQuot[3]))};
+ }
+ 
+ PBRT_CPU_GPU inline Interval Sqr(Interval i) {
+@@ -1076,14 +1079,16 @@ PBRT_CPU_GPU inline Interval sqrt(Interval i) {
+ }
+ 
+ PBRT_CPU_GPU inline Interval FMA(Interval a, Interval b, Interval c) {
+-    Float low = std::min({FMARoundDown(a.LowerBound(), b.LowerBound(), c.LowerBound()),
+-                          FMARoundDown(a.UpperBound(), b.LowerBound(), c.LowerBound()),
+-                          FMARoundDown(a.LowerBound(), b.UpperBound(), c.LowerBound()),
+-                          FMARoundDown(a.UpperBound(), b.UpperBound(), c.LowerBound())});
+-    Float high = std::max({FMARoundUp(a.LowerBound(), b.LowerBound(), c.UpperBound()),
+-                           FMARoundUp(a.UpperBound(), b.LowerBound(), c.UpperBound()),
+-                           FMARoundUp(a.LowerBound(), b.UpperBound(), c.UpperBound()),
+-                           FMARoundUp(a.UpperBound(), b.UpperBound(), c.UpperBound())});
++    Float low = std::min(
++        std::min(FMARoundDown(a.LowerBound(), b.LowerBound(), c.LowerBound()),
++                 FMARoundDown(a.UpperBound(), b.LowerBound(), c.LowerBound())),
++        std::min(FMARoundDown(a.LowerBound(), b.UpperBound(), c.LowerBound()),
++                 FMARoundDown(a.UpperBound(), b.UpperBound(), c.LowerBound())));
++    Float high = std::max(
++        std::max(FMARoundUp(a.LowerBound(), b.LowerBound(), c.UpperBound()),
++                 FMARoundUp(a.UpperBound(), b.LowerBound(), c.UpperBound())),
++        std::max(FMARoundUp(a.LowerBound(), b.UpperBound(), c.UpperBound()),
++                 FMARoundUp(a.UpperBound(), b.UpperBound(), c.UpperBound())));
+     return Interval(low, high);
+ }
+ 
+@@ -1091,16 +1096,16 @@ PBRT_CPU_GPU inline Interval DifferenceOfProducts(Interval a, Interval b, Interv
+                                                   Interval d) {
+     Float ab[4] = {a.LowerBound() * b.LowerBound(), a.UpperBound() * b.LowerBound(),
+                    a.LowerBound() * b.UpperBound(), a.UpperBound() * b.UpperBound()};
+-    Float abLow = std::min({ab[0], ab[1], ab[2], ab[3]});
+-    Float abHigh = std::max({ab[0], ab[1], ab[2], ab[3]});
++    Float abLow = std::min(std::min(ab[0], ab[1]), std::min(ab[2], ab[3]));
++    Float abHigh = std::max(std::max(ab[0], ab[1]), std::max(ab[2], ab[3]));
+     int abLowIndex = abLow == ab[0] ? 0 : (abLow == ab[1] ? 1 : (abLow == ab[2] ? 2 : 3));
+     int abHighIndex =
+         abHigh == ab[0] ? 0 : (abHigh == ab[1] ? 1 : (abHigh == ab[2] ? 2 : 3));
+ 
+     Float cd[4] = {c.LowerBound() * d.LowerBound(), c.UpperBound() * d.LowerBound(),
+                    c.LowerBound() * d.UpperBound(), c.UpperBound() * d.UpperBound()};
+-    Float cdLow = std::min({cd[0], cd[1], cd[2], cd[3]});
+-    Float cdHigh = std::max({cd[0], cd[1], cd[2], cd[3]});
++    Float cdLow = std::min(std::min(cd[0], cd[1]), std::min(cd[2], cd[3]));
++    Float cdHigh = std::max(std::max(cd[0], cd[1]), std::max(cd[2], cd[3]));
+     int cdLowIndex = cdLow == cd[0] ? 0 : (cdLow == cd[1] ? 1 : (cdLow == cd[2] ? 2 : 3));
+     int cdHighIndex =
+         cdHigh == cd[0] ? 0 : (cdHigh == cd[1] ? 1 : (cdHigh == cd[2] ? 2 : 3));
+diff --git a/src/pbrt/util/mipmap.cpp b/src/pbrt/util/mipmap.cpp
+index b91eaca..83bc7b7 100644
+--- a/src/pbrt/util/mipmap.cpp
++++ b/src/pbrt/util/mipmap.cpp
+@@ -242,8 +242,8 @@ template <typename T>
+ T MIPMap::Filter(Point2f st, Vector2f dst0, Vector2f dst1) const {
+     if (options.filter != FilterFunction::EWA) {
+         // Handle non-EWA MIP Map filter
+-        Float width = 2 * std::max({std::abs(dst0[0]), std::abs(dst0[1]),
+-                                    std::abs(dst1[0]), std::abs(dst1[1])});
++        Float width = 2 * std::max(std::max(std::abs(dst0[0]), std::abs(dst0[1])),
++                                    std::max(std::abs(dst1[0]), std::abs(dst1[1])));
+         // Compute MIP Map level for _width_ and handle very wide filter
+         int nLevels = Levels();
+         Float level = nLevels - 1 + Log2(std::max<Float>(width, 1e-8));
+diff --git a/src/pbrt/util/spectrum.cpp b/src/pbrt/util/spectrum.cpp
+index d59f4f8..de4bfb0 100644
+--- a/src/pbrt/util/spectrum.cpp
++++ b/src/pbrt/util/spectrum.cpp
+@@ -232,20 +232,20 @@ RGB SampledSpectrum::ToRGB(const SampledWavelengths &lambda,
+ }
+ 
+ RGBAlbedoSpectrum::RGBAlbedoSpectrum(const RGBColorSpace &cs, RGB rgb) {
+-    DCHECK_LE(std::max({rgb.r, rgb.g, rgb.b}), 1);
+-    DCHECK_GE(std::min({rgb.r, rgb.g, rgb.b}), 0);
++    DCHECK_LE(std::max(rgb.r, std::max(rgb.g, rgb.b)), 1);
++    DCHECK_GE(std::min(rgb.r, std::min(rgb.g, rgb.b)), 0);
+     rsp = cs.ToRGBCoeffs(rgb);
+ }
+ 
+ RGBUnboundedSpectrum::RGBUnboundedSpectrum(const RGBColorSpace &cs, RGB rgb) {
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     scale = 2 * m;
+     rsp = cs.ToRGBCoeffs(scale ? rgb / scale : RGB(0, 0, 0));
+ }
+ 
+ RGBIlluminantSpectrum::RGBIlluminantSpectrum(const RGBColorSpace &cs, RGB rgb)
+     : illuminant(&cs.illuminant) {
+-    Float m = std::max({rgb.r, rgb.g, rgb.b});
++    Float m = std::max(rgb.r, std::max(rgb.g, rgb.b));
+     scale = 2 * m;
+     rsp = cs.ToRGBCoeffs(scale ? rgb / scale : RGB(0, 0, 0));
+ }
+diff --git a/src/pbrt/util/vecmath.h b/src/pbrt/util/vecmath.h
+index 0061cae..929dd71 100644
+--- a/src/pbrt/util/vecmath.h
++++ b/src/pbrt/util/vecmath.h
+@@ -225,7 +225,7 @@ PBRT_CPU_GPU inline C<T> Min(Tuple2<C, T> t0, Tuple2<C, T> t1) {
+ template <template <class> class C, typename T>
+ PBRT_CPU_GPU inline T MinComponentValue(Tuple2<C, T> t) {
+     using std::min;
+-    return min({t.x, t.y});
++    return min(t.x, t.y);
+ }
+ 
+ template <template <class> class C, typename T>
+@@ -242,7 +242,7 @@ PBRT_CPU_GPU inline C<T> Max(Tuple2<C, T> t0, Tuple2<C, T> t1) {
+ template <template <class> class C, typename T>
+ PBRT_CPU_GPU inline T MaxComponentValue(Tuple2<C, T> t) {
+     using std::max;
+-    return max({t.x, t.y});
++    return max(t.x, t.y);
+ }
+ 
+ template <template <class> class C, typename T>
+@@ -432,7 +432,7 @@ PBRT_CPU_GPU inline C<T> Min(Tuple3<C, T> t1, Tuple3<C, T> t2) {
+ template <template <class> class C, typename T>
+ PBRT_CPU_GPU inline T MinComponentValue(Tuple3<C, T> t) {
+     using std::min;
+-    return min({t.x, t.y, t.z});
++    return min(t.x, min(t.y, t.z));
+ }
+ 
+ template <template <class> class C, typename T>
+@@ -449,7 +449,7 @@ PBRT_CPU_GPU inline C<T> Max(Tuple3<C, T> t1, Tuple3<C, T> t2) {
+ template <template <class> class C, typename T>
+ PBRT_CPU_GPU inline T MaxComponentValue(Tuple3<C, T> t) {
+     using std::max;
+-    return max({t.x, t.y, t.z});
++    return max(t.x, max(t.y, t.z));
+ }
+ 
+ template <template <class> class C, typename T>
+@@ -1772,7 +1772,7 @@ class OctahedralVector {
+   private:
+     // OctahedralVector Private Methods
+     PBRT_CPU_GPU
+-    static Float Sign(Float v) { return std::copysign(1.f, v); }
++    static Float Sign(Float v) { return pstd::copysign(Float(1), v); }
+ 
+     PBRT_CPU_GPU
+     static uint16_t Encode(Float f) {
+diff --git a/src/pbrt/util/vecmath_test.cpp b/src/pbrt/util/vecmath_test.cpp
+index 4569c6e..58c8778 100644
+--- a/src/pbrt/util/vecmath_test.cpp
++++ b/src/pbrt/util/vecmath_test.cpp
+@@ -552,7 +552,7 @@ TEST(SphericalTriangleArea, RandomSampling) {
+ 
+         Vector3f axis = Normalize(a + b + c);
+         Frame frame = Frame::FromZ(axis);
+-        Float cosTheta = std::min({Dot(a, axis), Dot(b, axis), Dot(c, axis)});
++        Float cosTheta = std::min(Dot(a, axis), std::min(Dot(b, axis), Dot(c, axis)));
+ 
+         Float area = SphericalTriangleArea(a, b, c);
+         bool sampleSphere = area > Pi;

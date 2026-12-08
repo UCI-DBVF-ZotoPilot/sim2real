@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "calibkit"
+version = "0.1.0"
+description = "Guided, uncertainty-driven camera calibration (ChArUco + OpenCV): board, capture, solve, check"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "opencv-python==5.1.0.95",   # same pin as the rest of sim2real
+    "numpy",
+    "pillow",                    # exact-scale PDF boards
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+calibkit = "calibkit.cli:main"
+
+[tool.setuptools]
+packages = ["calibkit"]
+
+[tool.setuptools.package-data]
+calibkit = ["profiles/*.toml", "devices.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
