@@ -14,7 +14,7 @@ It never uses an absolute DN threshold, because the camera's tone curve, AE and 
      the group's median centre and axis ratio.
 An ellipse is a dict: cx, cy (px), a >= b (semi-axes, px), pol (+1 bright / -1 dark), strength, ang
 (major-axis angle, deg).
-The OpenCV identification package (vision/) is the flight detector; this one only scores renders.
+The OpenCV identification package (../payload_vision) is the flight detector; this one only scores renders.
 """
 import cv2
 import numpy as np

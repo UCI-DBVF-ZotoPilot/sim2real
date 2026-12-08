@@ -63,8 +63,10 @@ work/renders/<study>/<view>/  1_scene_radiance.png, 2_sensor_dn.png, 3_mjpeg.png
 summary.md, *_eval.json, overlays
 ```
 
-The flight-side detector is a separate package, [`vision/`](vision/README.md) (`payload_vision`:
-ring detection, k5/k7/k9 ID decoding, ROI tracker), evaluated on these renders.
+The flight-side detector is its own repo, `../payload_vision`: ring detection, k5/k7/k9 ID
+decoding and an ROI tracker. Studies that use these renders, with their results, live in
+`../tracking_tests`, so results stay out of the engine repo. That includes the detector
+evaluation and the frame-following tests.
 
 ## Studies (`experiments/`)
 
@@ -93,7 +95,6 @@ Create `work/STOP_SWEEP` to stop a sweep cleanly between renders.
 | `matlab/+s2r/` | MATLAB package: `twinRender`, `renderLocal`, `ov9281Sensor`, `readRadianceEXR`, `sunSkyLights`, `whiteReferenceScale`, `paths`, `config`, ... |
 | `experiments/` | one function per study, plus the PowerShell queues |
 | `python/s2r/` | Python package: `scene/`, `render/` (lint), `camera/` (MJPEG, distortion), `eval/`, `measure/` (camera measurement tools) |
-| `vision/` | `payload_vision`, the OpenCV identification package |
 | `calibkit/` | camera calibration utility |
 | `renderer/` | our pbrt-v4 Windows build: patches, build script, toolchain compatibility |
 | `tests/` | `regression/` (goldens), `lint/` (GPU-safety cases), `matlab/` |
