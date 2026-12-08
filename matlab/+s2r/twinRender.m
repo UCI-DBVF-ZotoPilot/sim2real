@@ -3,7 +3,7 @@ function T = twinRender(thisR, outDir, opts)
 %
 %   T = s2r.twinRender(thisR, outDir, opts)
 %
-% The chain (shared by render_payload.m and render_field.m):
+% The chain (shared by renderPayload and renderField):
 %   1. overscan render at the calibrated focal length (piWrite -> s2r.renderLocal -> s2r.readRadianceEXR)
 %   2. radiance scaling: opts.meanLuminance (cd/m^2, ISET3d's default style) or opts.radianceScale
 %      (absolute, from a white-reference calibration; meanLuminance must then be -1)
@@ -51,7 +51,7 @@ thisR.set('fov', 2 * atand((H / 2 + pad(2)) / fRender));
 if isempty(opts.exr)
     piWrite(thisR);
     if strcmpi(thisR.get('exporter'), 'copy') && ~isempty(thisR.lights)
-        piLightWrite(thisR);                              % 'Copy' recipes: lights file (render_field.m)
+        piLightWrite(thisR);                              % 'Copy' recipes: lights file (renderField)
     end
     exr = s2r.renderLocal(thisR);
 else

@@ -4,7 +4,7 @@ whether weeds standing on a mark are painted rather than hiding it.
 
     .venv/Scripts/python.exe -m s2r.scene.preview_paint SCENE_DIR [--spp 64] [--render]
 
-The field world has no lights (render_field.m adds them via ISET3d), so this adds a sun at the
+The field world has no lights (renderField adds them via ISET3d), so this adds a sun at the
 scene's elevation/azimuth plus a sky dome. RGB film: a look check, not the camera's NIR mono view.
 """
 import argparse

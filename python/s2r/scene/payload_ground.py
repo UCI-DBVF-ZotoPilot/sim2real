@@ -2,7 +2,7 @@
 
 The layout follows ISET3d's own scene files (Film / Sampler / Integrator, `Scale -1 1 1`, LookAt,
 Camera, then MakeNamedMaterial + plymesh shapes), so `piRead` can load it. Lights are added in
-MATLAB with ISET3d (render_payload.m), so the light spectra are handled by ISET3d.
+MATLAB with ISET3d (renderPayload), so the light spectra are handled by ISET3d.
 
 Camera: a pinhole with the calibrated focal length (fx 914.7 px at 1280 x 800, so 47.25 deg across
 the short axis; PBRT's "fov" refers to the short axis). The real principal point and lens

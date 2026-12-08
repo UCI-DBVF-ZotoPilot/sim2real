@@ -10,7 +10,7 @@ The payload sits --lift-m above the soil plane, resting on the mown sward (~6.4 
 compressed; APPROXIMATE). The field folder is copied once; later calls only rewrite
 payload_world.pbrt (pose/yaw) and the main file. The main file is the field's own header
 (camera/film/sampler) + Include field_world.pbrt + Include payload_world.pbrt; the camera pose is
-set per view in MATLAB (payload_grass_sweep.m), like render_field.m.
+set per view in MATLAB (payloadGrassSweep), like renderField.
 """
 import argparse
 import json

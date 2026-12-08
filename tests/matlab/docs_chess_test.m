@@ -1,8 +1,8 @@
 ﻿% docs_chess_test.m - ISET3d docs/setting-up-iset3d.md, Steps 2 and 4, verbatim (local CPU).
 ieInit;                                  % clears variables, so it goes first
 here = fileparts(mfilename('fullpath'));
-work = fullfile(here, '..', 'work');                 % generated scenes + renders (not versioned)
-addpath(fullfile(here, '..', 'matlab'));
+work = fullfile(here, '..', '..', 'work');                 % generated scenes + renders (not versioned)
+addpath(fullfile(here, '..', '..', 'matlab'));
 outDir = fullfile(work, 'renders', 'chessset');
 if ~isfolder(outDir), mkdir(outDir); end
 

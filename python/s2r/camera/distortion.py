@@ -7,7 +7,7 @@ by PBRT's fov. The real camera has the calibrated K and Brown-Conrady distortion
 K/dist (OpenCV, iterative) and project it with the render K.
 
 Output: assets/camera/distortion/map_<W>x<H>.mat with mapx, mapy (0-based pixel coordinates in the render),
-plus the render K and the real K/dist used. render_payload.m warps the optical image with it before
+plus the render K and the real K/dist used. renderPayload warps the optical image with it before
 the sensor, so distortion happens in the optics, as in the real camera.
 
     python -m s2r.camera.distortion [--width 1280 --height 800]

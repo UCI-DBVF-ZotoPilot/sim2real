@@ -3,7 +3,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 %
 %   [sunSpd, skySpd, w] = s2r.sunSkySpectra()   % (wave, value) pairs for piLightCreate 'spd'
 %
-% Both scenes (render_field.m, render_payload.m) use these. The OV9281 in the B0332 has no IR-cut
+% Both scenes (renderField, renderPayload) use these. The OV9281 in the B0332 has no IR-cut
 % filter, so the 700-1000 nm shape matters as much as the visible one.
 %   Sun: ASTM G173-03 direct-normal spectrum (SMARTS 2.9.2, AM1.5, US standard atmosphere,
 %     1.42 cm precipitable water), box-averaged to 5 nm. The venue's sun at ~47 deg elevation is
@@ -15,7 +15,7 @@ function [sunSpd, skySpd, w] = sunSkySpectra()
 %     BOUNDED: G173 has no clean diffuse-horizontal spectrum; its global-minus-direct (which also
 %     holds ground reflection) caps the sky's NIR at ~2.4x this shape, i.e. at most +8% on the
 %     total NIR signal from grass (the sky is ~18% of the light). scene/field/s2r.eval.sun_g173.
-% Absolute levels come from the white-reference calibration (render_field.m) or meanLuminance;
+% Absolute levels come from the white-reference calibration (renderField) or meanLuminance;
 % pbrt normalises each light photometrically. piLightSet needs evenly spaced wavelengths.
 
 d = readmatrix(fullfile(s2r.paths().spectra, 'astm_g173', 'ASTMG173.csv'), 'NumHeaderLines', 2);

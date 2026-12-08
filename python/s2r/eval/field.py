@@ -1,4 +1,4 @@
-"""Score the mock B0332 frames from render_field.m against the known course geometry.
+"""Score the mock B0332 frames from renderField against the known course geometry.
 
 For each view folder (work/renders/<field>/<view>/): projects the true waypoint rings and zone
 lines into the image through the calibrated camera (pose from view.json, K + distortion from the
