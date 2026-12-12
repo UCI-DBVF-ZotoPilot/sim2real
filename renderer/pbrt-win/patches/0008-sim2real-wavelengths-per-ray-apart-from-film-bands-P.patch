@@ -1,0 +1,265 @@
+From 367b3d9b4532726c273a95c7f6adae0f921518d0 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 21:35:28 -0800
+Subject: [PATCH 8/8] sim2real: wavelengths per ray apart from film bands
+ (PBRT_S2R_LAMBDA_PER_RAY)
+
+Rays carried one jittered wavelength per 10 nm band (61); the per-ray spectral state dominates the
+wavefront kernels. PBRT_S2R_LAMBDA_PER_RAY = K (1-61, default 61) sets the wavelengths each ray
+carries, stratified over 395-1005 nm; the g-buffer film still bins into NFilmBands = 61 and
+normalises each band by its expected hit count (K/61 per sample), as upstream's SpectralFilm bins.
+The EXR layout is unchanged.
+
+Checked: default build bit-identical radiance to the previous build (small payload scene, GPU).
+Grass pose 1344x840 128 spp, K=16: pbrt 41-42 s -> 12.9 s, sensor-weighted bias -9e-6, noise x1.17,
+camera DN rms within x1.10 of the run-to-run floor, detector identical.
+
+Build: sim2real/build_win_gpu_cu129_nir.cmd <folder> <K>.
+---
+ sim2real/build_win_gpu_cu129_nir.cmd | 10 +++++++--
+ src/pbrt/film.cpp                    | 31 ++++++++++++++++------------
+ src/pbrt/film.h                      |  7 ++++---
+ src/pbrt/sim2real/README.md          |  1 +
+ src/pbrt/sim2real/queue_cap.cpp      |  5 +++--
+ src/pbrt/sim2real/spectral_range.h   | 19 ++++++++++++++++-
+ src/pbrt/util/spectrum.h             |  1 +
+ 7 files changed, 53 insertions(+), 21 deletions(-)
+
+diff --git a/sim2real/build_win_gpu_cu129_nir.cmd b/sim2real/build_win_gpu_cu129_nir.cmd
+index d5013b7..05f1e74 100644
+--- a/sim2real/build_win_gpu_cu129_nir.cmd
++++ b/sim2real/build_win_gpu_cu129_nir.cmd
+@@ -4,12 +4,18 @@ rem ISET's GPU recipe (iset3d/docker/build/gpu/Dockerfile_gpu) on native Windows
+ rem this laptop forces: sm_120 (RTX 5080, Blackwell) needs CUDA >= 12.8, so CUDA 12.9 instead of 12.4.
+ rem Source: this tree, branch sim2real (src/pbrt/sim2real/README.md). OptiX SDK 8.0.0, MSVC v143
+ rem (VS 2022 14.44 toolset, the one CUDA 12.9 supports).
+-rem Usage: build_win_gpu_cu129_nir.cmd [build folder name, default build_nir]
++rem Usage: build_win_gpu_cu129_nir.cmd [build folder name, default build_nir] [wavelengths per ray]
++rem The second argument sets PBRT_S2R_LAMBDA_PER_RAY (src/pbrt/sim2real/spectral_range.h, 1-61,
++rem default 61). The film always writes 61 bands.
+ set VS=C:\Program Files\Microsoft Visual Studio\18\Community
+ set CM=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake
+ set CUDA129=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9
+ set OUT=build_nir
+ if not "%~1"=="" set OUT=%~1
++set LPR_CXX=
++set LPR_CU=
++if not "%~2"=="" set LPR_CXX= /DPBRT_S2R_LAMBDA_PER_RAY=%~2
++if not "%~2"=="" set LPR_CU= -DPBRT_S2R_LAMBDA_PER_RAY=%~2
+ set SRC=%~dp0..
+ if not exist "%CUDA129%\bin\nvcc.exe" (echo CUDA 12.9 not found at %CUDA129% & exit /b 1)
+ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44 >nul || exit /b 1
+@@ -18,7 +24,7 @@ set CUDA_PATH=%CUDA129%
+ "%CM%\CMake\bin\cmake.exe" -S "%SRC%" -B "%SRC%\%OUT%" -G Ninja -Wno-dev ^
+   -DCMAKE_MAKE_PROGRAM="%CM%\Ninja\ninja.exe" -DCMAKE_BUILD_TYPE=Release ^
+   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
+-  -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /DPBRT_NIR_1000" -DCMAKE_CUDA_FLAGS="-DPBRT_NIR_1000" ^
++  -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /DPBRT_NIR_1000%LPR_CXX%" -DCMAKE_CUDA_FLAGS="-DPBRT_NIR_1000%LPR_CU%" ^
+   -DCMAKE_CUDA_COMPILER="%CUDA129:\=/%/bin/nvcc.exe" ^
+   -DCUDAToolkit_ROOT="%CUDA129:\=/%" ^
+   -DPBRT_OPTIX7_PATH="C:/ProgramData/NVIDIA Corporation/OptiX SDK 8.0.0" ^
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index f776b6f..e102932 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -764,7 +764,7 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     // create channel names
+     // sim2real: one channel per spectral band (31 visible, or 61 with PBRT_NIR_1000)
+     std::vector<string> RadianceChannelNames;
+-    for (int i = 0; i < NSpectrumSamples; i++)
++    for (int i = 0; i < NFilmBands; i++)
+         RadianceChannelNames.push_back(StringPrintf("Radiance.C%02d", i + 1));
+     string BasisChannelNames[5] = {"Coef.C01", "Coef.C02", "Coef.C03", "Coef.C04", "Coef.C05"};
+     string AlbedoChannelNames[3] = {"Albedo.R", "Albedo.G", "Albedo.B"};
+@@ -779,7 +779,7 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     // check channel flag;
+     if (writeRadiance)
+     {
+-        for (int i = 0; i < NSpectrumSamples; i++) {  // sim2real: was 31
++        for (int i = 0; i < NFilmBands; i++) {  // sim2real: was 31
+             channelNames.push_back(RadianceChannelNames[i]);
+         }
+     }
+@@ -847,7 +847,7 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     int num_x = pixelBounds.pMax[0];
+     int num_y = pixelBounds.pMax[1];
+     // float spectralData[num_x * num_y][NSpectrumSamples];
+-    Eigen::MatrixXf spectralData(num_x * num_y, NSpectrumSamples);
++    Eigen::MatrixXf spectralData(num_x * num_y, NFilmBands);  // sim2real: film bands
+ 
+     // sim2real: a device film comes back to the host in one copy; read that copy.
+     const Pixel *pixelSrc = pixelData;
+@@ -870,12 +870,20 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         Point3f pt = pixel.pSum;
+         Point2f uv = pixel.uvSum;
+         Float dzdx = pixel.dzdxSum, dzdy = pixel.dzdySum;
+-        SampledSpectrum L = pixel.L;
+-        
++        // sim2real: per film band. Each ray wavelength is uniform over the range, so a band
++        // expects NSpectrumSamples / NFilmBands hits per sample; normalise by that (exactly 1,
++        // the original behaviour, when every ray carries one wavelength per band).
++        Float L[NFilmBands];
++        for (int c = 0; c < NFilmBands; ++c)
++            L[c] = pixel.L[c];
++
+         if (weightSum != 0) {
+             rgb /= weightSum;
+             albedoRgb /= weightSum;
+-            L /=weightSum;
++            const Float bandNorm =
++                weightSum * (Float(NSpectrumSamples) / Float(NFilmBands));
++            for (int c = 0; c < NFilmBands; ++c)
++                L[c] /= bandNorm;
+         }
+ 
+         if (gBufferWeightSum != 0) {
+@@ -906,13 +914,13 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+ 
+         // Add splat value at pixel for radiance
+         if (pixel.LSplat !=0) {
+-            for (int c = 0; c < NSpectrumSamples; ++c){
++            for (int c = 0; c < NFilmBands; ++c){  // sim2real: film bands
+                 L[c] = L[c] / pixel.weightSums[c] +
+                 splatScale * pixel.LSplat[c] / filterIntegral;
+             }
+         }
+ 
+-        for (int c = 0; c < NSpectrumSamples; ++c){
++        for (int c = 0; c < NFilmBands; ++c){  // sim2real: film bands
+             if (writeFP16 && L[c] > 65504) {
+                 L[c] = 65504;
+                 ++nClamped;
+@@ -940,17 +948,14 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         {
+             ImageChannelDesc radianceDesc = image.GetChannelDesc(RadianceChannelNames);
+             // sim2real: any band count (was written out for 31 and 16 only)
+-            Float Lv[NSpectrumSamples];
+-            for (int c = 0; c < NSpectrumSamples; ++c)
+-                Lv[c] = L[c];
+             image.SetChannels(pOffset, radianceDesc,
+-                              pstd::span<const Float>(Lv, NSpectrumSamples));
++                              pstd::span<const Float>(L, NFilmBands));
+ 
+         }
+         if (writeBasis)
+         {
+             int thisIndex = pOffset.y + num_y * pOffset.x;
+-            for (int wave = 0; wave <NSpectrumSamples; wave++)
++            for (int wave = 0; wave < NFilmBands; wave++)  // sim2real: film bands
+             {
+                 spectralData(thisIndex, wave) = L[wave];
+             }
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 43a7bf9..73b1d55 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -383,7 +383,7 @@ class GBufferFilm : public FilmBase {
+    // Copied from spectralFilm, hard coded nBuckets, lambdaMin and lambdaMax --
+     PBRT_CPU_GPU
+     int LambdaToBucket(Float lambda) const {
+-        int nBuckets = NSpectrumSamples;  // sim2real: was 31 over a fixed 395-705 nm
++        int nBuckets = NFilmBands;  // sim2real: was 31 over a fixed 395-705 nm
+         DCHECK_RARE(1e6f, lambda < Lambda_min || lambda > Lambda_max);
+         int bucket = nBuckets * (lambda - Lambda_min) / (Lambda_max - Lambda_min);
+         return Clamp(bucket, 0, nBuckets - 1);
+@@ -400,8 +400,9 @@ class GBufferFilm : public FilmBase {
+         Point2f uvSum;
+         double rgbAlbedoSum[3] = {0., 0., 0.};
+         VarianceEstimator<Float> rgbVariance[3];
+-        SampledSpectrum L;
+-        SampledSpectrum weightSums;
++        // sim2real: per film band, not per ray wavelength (sim2real/spectral_range.h)
++        Float L[NFilmBands] = {};
++        Float weightSums[NFilmBands] = {};
+         AtomicDouble *LSplat;
+         float materialId; // zhenyi
+         float instanceId; // zhenyi
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index 702f33c..364ed49 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -23,6 +23,7 @@ git remotes have their push URLs disabled.
+ | wavefront queue cap: `PBRT_MAX_SAMPLES` environment variable (queue memory grows with bands) | `queue_cap.h/.cpp` | wavefront/integrator.cpp |
+ | g-buffer film pixels in plain device memory for non-interactive GPU renders (managed memory is slow on Windows): pbrt 65 s → 46 s per grass frame | `device_film.h/.cpp` | film.h (pixel storage, `PixelAt`), film.cpp (allocation, read-back) |
+ | register cap for CUDA kernels as a cache option, `PBRT_CUDA_MAXRREGCOUNT` (default 128 as upstream; the NIR build script sets 255: 46.1 s → 40.2 s per grass frame, kernels spill 61-band spectra to local memory) | | CMakeLists.txt |
++| wavelengths per ray apart from film bands: `PBRT_S2R_LAMBDA_PER_RAY` (1-61, default 61 = unchanged). Rays carry that many stratified wavelengths over 395-1005 nm, the g-buffer film still writes 61 bands, each normalised by its expected hit count (upstream's `SpectralFilm` does the same binning). Build: `build_win_gpu_cu129_nir.cmd <folder> <K>` | `spectral_range.h` (`NFilmBands`, `NSpectrumSamples`) | util/spectrum.h (`NFilmBands` for the 31-band build), film.h (pixel band arrays, `LambdaToBucket`), film.cpp (band loops, normalisation), sim2real/queue_cap.cpp (report) |
+ 
+ ## Build (Windows)
+ 
+diff --git a/src/pbrt/sim2real/queue_cap.cpp b/src/pbrt/sim2real/queue_cap.cpp
+index 120504c..d155389 100644
+--- a/src/pbrt/sim2real/queue_cap.cpp
++++ b/src/pbrt/sim2real/queue_cap.cpp
+@@ -3,6 +3,7 @@
+ #include <pbrt/sim2real/queue_cap.h>
+ 
+ #include <pbrt/util/print.h>
++#include <pbrt/util/spectrum.h>  // NFilmBands
+ 
+ #include <cstdlib>
+ 
+@@ -18,8 +19,8 @@ int WavefrontMaxSamples(int upstreamDefault) {
+ void ReportWavefrontPlan(int nPasses, int scanlinesPerPass, int maxQueueSize,
+                          int nSpectrumSamples) {
+     Printf("[sim2real] wavefront: %d passes x %d scanlines, %d queue slots, %d spectral "
+-           "samples\n",
+-           nPasses, scanlinesPerPass, maxQueueSize, nSpectrumSamples);
++           "samples per ray, %d film bands\n",
++           nPasses, scanlinesPerPass, maxQueueSize, nSpectrumSamples, NFilmBands);
+ }
+ 
+ }  // namespace sim2real
+diff --git a/src/pbrt/sim2real/spectral_range.h b/src/pbrt/sim2real/spectral_range.h
+index dd52b9a..31846f8 100644
+--- a/src/pbrt/sim2real/spectral_range.h
++++ b/src/pbrt/sim2real/spectral_range.h
+@@ -3,16 +3,33 @@
+ // Visible + near-infrared spectral range for sensors without an IR-cut filter (OV9281):
+ // 61 bands of 10 nm, centres 400-1000 nm. Included by pbrt/util/spectrum.h in place of
+ // its own constants when PBRT_NIR_1000 is defined (build_win_gpu_cu129_nir.cmd).
++//
++// Two numbers, which upstream pbrt-v4 also keeps apart (SpectralFilm):
++// - NFilmBands: spectral bands the g-buffer film writes (Radiance.C01..C61), fixed at 61 so
++//   ISET3d / ISETCam see the same EXR whatever the ray sampling.
++// - NSpectrumSamples: wavelengths each camera ray carries, stratified over 395-1005 nm
++//   (SampledWavelengths::SampleUniform). Default 61 (one per band, the original behaviour);
++//   PBRT_S2R_LAMBDA_PER_RAY sets fewer (e.g. 8 or 16). The film bins each wavelength into its
++//   band and normalises by the expected count per band (GBufferFilm::GetImage), so the
++//   estimate is unbiased for any value; fewer wavelengths per ray means less spectral state
++//   per ray (faster kernels) and more colour noise per band.
+ 
+ #ifndef PBRT_SIM2REAL_SPECTRAL_RANGE_H
+ #define PBRT_SIM2REAL_SPECTRAL_RANGE_H
+ 
+ #include <pbrt/pbrt.h>
+ 
++#ifndef PBRT_S2R_LAMBDA_PER_RAY
++#define PBRT_S2R_LAMBDA_PER_RAY 61
++#endif
++
+ namespace pbrt {
+ 
+ constexpr Float Lambda_min = 395, Lambda_max = 1005;
+-static constexpr int NSpectrumSamples = 61;
++static constexpr int NFilmBands = 61;
++static constexpr int NSpectrumSamples = PBRT_S2R_LAMBDA_PER_RAY;
++static_assert(NSpectrumSamples >= 1 && NSpectrumSamples <= NFilmBands,
++              "PBRT_S2R_LAMBDA_PER_RAY must be 1..61");
+ 
+ }  // namespace pbrt
+ 
+diff --git a/src/pbrt/util/spectrum.h b/src/pbrt/util/spectrum.h
+index 60d2e1c..cba9eaf 100644
+--- a/src/pbrt/util/spectrum.h
++++ b/src/pbrt/util/spectrum.h
+@@ -39,6 +39,7 @@ namespace pbrt {
+ constexpr Float Lambda_min = 395, Lambda_max = 705;// 720 for 16 samples
+ 
+ static constexpr int NSpectrumSamples = 31;
++static constexpr int NFilmBands = NSpectrumSamples;  // sim2real: g-buffer film bands
+ #endif
+ 
+ static constexpr Float CIE_Y_integral = 106.856895;
+-- 
+2.56.0.windows.4
+

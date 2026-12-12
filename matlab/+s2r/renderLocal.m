@@ -26,6 +26,7 @@ function exrFile = renderLocal(thisR)
 % Timing: one "[timing]" line per call (lint, host/GPU preflight, pbrt, sampler stop). With
 % S2R_PBRT_PROFILE=1, pbrt also writes --stats and a verbose log to renderings/<name>_pbrt.log.
 
+persistent lintCache                                      % see S2R_LINT_CACHE below
 tPhase = struct(); t0 = tic;
 sceneDir = thisR.get('output folder');
 [~, base] = fileparts(thisR.get('output file'));
@@ -55,13 +56,31 @@ if ~isempty(exe)
     % budget, the card's VRAM - 3 GiB (user 2026-12-08), and then names the largest cap that fits,
     % which is used below. Env overrides.
     maxSamples = str2double(getenv('PBRT_MAX_SAMPLES')); if isnan(maxSamples), maxSamples = 1048576; end
-    [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
-        fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
-    safe = sscanf(regexp(out, 'set PBRT_MAX_SAMPLES <= \d+', 'match', 'once'), 'set PBRT_MAX_SAMPLES <= %d');
-    if st ~= 0 && ~isempty(safe) && isempty(getenv('PBRT_MAX_SAMPLES'))
-        maxSamples = safe;                                  % largest cap the lint accepts for this scene
+    % Sequences (S2R_LINT_CACHE=1, set by s2r.renderPayloadPoses): frames differ only in the camera
+    % LookAt, which changes neither the features nor the memory/time estimate the lint checks, so a
+    % passed lint is reused while everything else (other scene files' names and sizes, the main file
+    % without LookAt, exe, bands, queue cap) is unchanged. Host and GPU preflights still run per frame.
+    if isempty(lintCache), lintCache = containers.Map(); end
+    lintKey = '';
+    if strcmp(getenv('S2R_LINT_CACHE'), '1')
+        lintKey = lintCacheKey(sceneDir, base, exe, bands, maxSamples);
+    end
+    if ~isempty(lintKey) && isKey(lintCache, lintKey)
+        hit = lintCache(lintKey);
+        st = 0; maxSamples = hit.maxSamples;
+        out = sprintf('(reused: scene unchanged except the camera) %s', hit.out);
+    else
         [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
             fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+        safe = sscanf(regexp(out, 'set PBRT_MAX_SAMPLES <= \d+', 'match', 'once'), 'set PBRT_MAX_SAMPLES <= %d');
+        if st ~= 0 && ~isempty(safe) && isempty(getenv('PBRT_MAX_SAMPLES'))
+            maxSamples = safe;                              % largest cap the lint accepts for this scene
+            [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
+                fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+        end
+        if st == 0 && ~isempty(lintKey)
+            lintCache(lintKey) = struct('out', out, 'maxSamples', maxSamples);
+        end
     end
     tPhase.lint = toc(t0); t0 = tic;
     fprintf('[lint] %s', out);
@@ -146,4 +165,22 @@ f = fieldnames(tPhase);
 fprintf('[timing] %s\n', strjoin(cellfun(@(k) sprintf('%s %.1f s', k, tPhase.(k)), f, 'UniformOutput', false), ' | '));
 if strcmp(getenv('S2R_PBRT_PROFILE'), '1'), fprintf('[timing] pbrt stats: %s\n', out); end
 if status ~= 0, error('pbrt render failed:\n%s', out); end
+end
+
+function key = lintCacheKey(sceneDir, base, exe, bands, maxSamples)
+% SHA-256 over: the main .pbrt without its LookAt line(s) and comment lines, the relative name and byte size of every
+% other file under the scene folder (renderings/ excluded), the pbrt exe, bands and the queue cap.
+main = fileread(fullfile(sceneDir, [base '.pbrt']));
+main = regexprep(main, '(?m)^[ \t]*LookAt[^\r\n]*\r?\n?', '');
+main = regexprep(main, '(?m)^[ \t]*#[^\r\n]*\r?\n?', '');  % comments (piWrite stamps the time)
+files = dir(fullfile(sceneDir, '**', '*'));
+files = files(~[files.isdir]);
+rel = strrep(fullfile({files.folder}, {files.name}), sceneDir, '');
+keep = ~startsWith(rel, [filesep 'renderings' filesep]) & ~strcmp(rel, [filesep base '.pbrt']);
+sizes = arrayfun(@(f) sprintf('%d', f.bytes), files(keep), 'UniformOutput', false);
+sig = strjoin(strcat(rel(keep)', ':', sizes(:)), '|');
+md = java.security.MessageDigest.getInstance('SHA-256');
+md.update(typecast(uint8(unicode2native(sprintf('%s|%s|%s|%d|%d', main, sig, exe, bands, maxSamples), ...
+    'UTF-8')), 'int8'));
+key = sprintf('%02x', typecast(md.digest(), 'uint8'));
 end

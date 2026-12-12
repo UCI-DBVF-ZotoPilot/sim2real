@@ -59,6 +59,10 @@ lights = s2r.sunSkyLights(sunDir, meta.sky_fraction * sind(el) / pi);
 radianceScale = s2r.whiteReferenceScale(sceneDir, meta, lights);
 if ~isfolder(outDir), mkdir(outDir); end
 copyfile(trajectoryCsv, fullfile(outDir, 'trajectory.csv'));
+% frames differ only in the camera: let s2r.renderLocal reuse the first frame's passed lint
+oldLintCache = getenv('S2R_LINT_CACHE');
+setenv('S2R_LINT_CACHE', '1');
+restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 
 for i = 1:height(T)
     if isfile(p.stopFile)
