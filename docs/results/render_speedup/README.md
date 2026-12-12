@@ -10,3 +10,4 @@ Supporting files for `docs/speedup-plan.md`. The paths inside are this laptop's;
 | `kcmp.m` | EXR comparison: sensor-weighted bias, per-band bias, noise vs the reference noise floor |
 | `dncmp.m` | camera-stage comparison: the same exposure and sensor-noise seed for every build; DN difference vs the floor |
 | `detcmp.py` | payload_vision on each build's camera frame vs the projected truth |
+| `monocmp.m`, `monoae.m` | mono camera stage vs the 61-band path (fixed exposure, then auto-exposure) |

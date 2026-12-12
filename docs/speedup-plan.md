@@ -47,17 +47,46 @@ through the usual gates.
 
 `s2r.renderLocal` keeps a passed lint result when `S2R_LINT_CACHE=1`; `s2r.renderPayloadPoses` sets
 it. The key covers:
-- the main .pbrt file without its LookAt line;
+- the main .pbrt file without its LookAt and comment lines (piWrite stamps the time in a comment);
 - the names and sizes of every other scene file;
 - the pbrt exe, the band count and the queue cap.
 
-Host and GPU preflights still run on every frame. Saves ~3.4 s per frame.
+Host and GPU preflights still run on every frame. Lint went from 3.4-5 s to 0.0 s per frame
+(MEASURED, descent frames 13-39).
+
+### 3. Mono camera stage (sim2real, MEASURED)
+
+`s2r.twinRender(..., 'mono', true)`, on by default in `s2r.renderPayloadPoses` (`Mono`, recorded in
+pose.json as `mono_camera_stage`). The stage:
+- sums the bands into photons x QE x band width;
+- builds a single-wavelength scene, with sensor QE 1 (ISETCam integrates a single wavelength with bin
+  width 1);
+- uses one Gaussian with the signal-weighted mean variance of the per-band sigmas.
+
+ISETCam pitfall: `pixelSet(...,'spectral qe', scalar)` multiplies the existing 31-sample curve, so
+the pixel fields are set directly.
+
+On the f0009 EXRs, with the same exposure and noise seed:
+
+| | camera stage s | DN vs 61-band path (mean / rms / max) | detector |
+|---|---|---|---|
+| 61-band | 7.2-8.4 | | 0.416 px, ID 7 |
+| mono | 1.5 | +0.005 / 0.166 / 3 (render noise floor: 0.372 rms) | 0.416 px, ID 7 |
+
+With auto-exposure, the mono path solves 0.0550 ms against 0.0550 ms (ratio 0.99993); mean DN is the
+same. Regression G1-G6 OK. In mono mode `1_scene_radiance.png` is a grey preview, and the `[twin]`
+luminance figure is not meaningful.
+
+### Result: the 2026-12-11 descent
+
+Frames 12-39 rendered with steps 1-2 took 12.6 min for 28 frames (~27 s each, including MATLAB
+start-up), against ~57 s on 2026-12-08. The tracking study found 40/40 frames: median error 0.25 px,
+max 0.46 px, ID 7 on every frame (`../tracking_tests`).
 
 ## Next, in order
 
 | # | step | saving | risk | proof first |
 |---|---|---|---|---|
-| 3 | **Mono collapse in the camera stage:** QE-weight the 61 bands into one signal right after the EXR read, then warp, blur and run the sensor on one plane. The per-band diffraction blur becomes one matched Gaussian: at most 0.18 DN on a 255 DN edge (research, CPU). | camera stage 9.1 s → ~1-2 s (ESTIMATE) | medium: changes a validated ISETCam stage; ISETCam's single-band behaviour is unverified | rerun `twinRender` with `opts.exr` on the f0009 EXRs; DN within 0.2 of the 61-band path |
 | 4 | **piRead once per sequence;** host and GPU checks stay per frame | ~1 s | low | same frames before and after |
 | 5 | **Keyframes + depth reprojection:** render every Nth pose with depth (`P` channels, world space) and overscan; warp the mono signal from the two bracketing keyframes into every 100 FPS pose; camera stage per frame. N ≈ 8-10 (disocclusion ≤ 7 px around the payload, scale change ≤ 3%), adaptive with height. Bidirectional reprojection: Yang et al., ACM TOG 2011. Tools in the venv: `cv2.remap`, `scipy.ndimage.map_coordinates`. | 601 frames → 61-76 pbrt renders | medium: glossy black plastic and the payload's parallax need measuring | 2 keyframes + the middle pose rendered twice (noise floor) at 2 m and at 9 m; warped vs rendered per region; tracker identical |
 | 6 | **One pbrt process for many poses** (pbrt's interactive mode already moves the camera and resets the film without rebuilding the scene) | ~5 s per keyframe (start-up, BVH, parse) | medium: pbrt patch | 3 poses in one run vs 3 separate runs |
@@ -71,12 +100,12 @@ Host and GPU preflights still run on every frame. Saves ~3.4 s per frame.
 
 ## Expected per-frame cost (ESTIMATE, keyframe frames)
 
-| | 2026-12-08 | after 1+2 | + 3 + 4 |
-|---|---|---|---|
-| pbrt | 40.5 | 12.9 | 12.9 |
-| gates (lint, host, GPU, sampler) | 5.6 | 2.2 | 2.2 |
-| camera stage + scene IO | ~11 | ~11 | ~3 |
-| **frame** | **~57** | **~26** | **~18** |
+| | 2026-12-08 | after 1+2 (MEASURED) | + 3 | + 4 |
+|---|---|---|---|---|
+| pbrt | 40.5 | 12.5-14.9 | same | same |
+| gates (lint, host, GPU, sampler) | 5.6 | 2.5 | 2.5 | 2.5 |
+| camera stage + scene IO | ~11 | ~10 | ~3.5 (stage MEASURED 1.5) | ~2.5 |
+| **frame** | **~57** | **~27** | **~20** | **~19** |
 
 With reprojection at N = 10, a 601-frame sequence would take ~61 keyframes x ~18 s plus 601 warps x
 ~2.5 s ≈ 0.7 h, against ~10 h on 2026-12-08.

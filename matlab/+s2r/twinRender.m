@@ -33,7 +33,14 @@ arguments
     opts.aePower (1,1) double = 2.5
     opts.sGain (1,1) double = 1          % x electrons->s: analog gain (~x10.5 at gain 100) or conversion-gain error
     opts.gamma (1,1) double = 100        % UVC GAMMA, approx. z' = 255 (z/255)^(100/GAMMA) (tone_probe.json)
+    opts.mono (1,1) logical = false      % collapse the bands into the sensor's QE-weighted signal first
 end
+% opts.mono (docs/speedup-plan.md, step 3): the OV9281 is monochrome, so everything after the EXR is
+% linear in the QE-weighted band sum except the per-band diffraction blur. With mono, the bands are
+% summed once (photons x QE x band width) into a single-wavelength scene, whose sensor QE is 1 (ISETCam
+% integrates a single wavelength with bin width 1), and the blur uses one Gaussian with the
+% signal-weighted mean variance of the per-band sigmas. Warp, optics and sensor then run on one plane.
+% 1_scene_radiance.png becomes a grey preview of that signal.
 P = s2r.paths();
 if ~isfolder(outDir), mkdir(outDir); end
 W = opts.W; H = opts.H;
@@ -76,6 +83,20 @@ end
 if opts.radianceScale ~= 1
     scene = sceneSet(scene, 'photons', sceneGet(scene, 'photons') * opts.radianceScale);
 end
+if opts.mono
+    wv0 = sceneGet(scene, 'wave');
+    S0 = s2r.ov9281Sensor('gain', 0, 'wave', wv0);
+    wq = reshape(sensorGet(S0, 'spectral qe'), 1, 1, []) * (wv0(2) - wv0(1));   % QE x band width
+    phB = sceneGet(scene, 'photons') .* wq;
+    bandW = squeeze(sum(phB, [1 2]));                     % signal per band, weights the blur below
+    fov = sceneGet(scene, 'fov');
+    scene = sceneCreate('empty');
+    scene = sceneSet(scene, 'wavelength', 550);           % nominal; sensor QE is 1 there (below)
+    scene = sceneSet(scene, 'photons', sum(phB, 3));
+    scene = sceneSet(scene, 'depth map', ones(size(phB, 1), size(phB, 2)));
+    scene = sceneSet(scene, 'fov', fov);
+    clear phB S0
+end
 
 M = load(fullfile(P.camera, 'distortion', sprintf('map_%dx%d.mat', W, H)));
 if abs(M.Krender(1, 1) - fRender) > 0.01
@@ -90,7 +111,12 @@ for k = 1:size(ph, 3)
 end
 scene = sceneSet(scene, 'photons', warped);
 scene = sceneSet(scene, 'fov', 2 * atand((W / 2) / fRender));   % ISETCam: horizontal fov
-imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
+if opts.mono
+    v = sort(warped(:)); v = max(v(ceil(0.995 * numel(v))), eps);   % 99.5th percentile -> white
+    imwrite(min(warped / v, 1), fullfile(outDir, '1_scene_radiance.png'));
+else
+    imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
+end
 
 % Optics: f = 914.7 px * 3 um (calibrated; datasheet EFL 2.8 mm), f/2.8 (Arducam datasheet),
 % measured Gaussian blur at this distance:
@@ -107,6 +133,10 @@ sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 wv = oiGet(oi, 'wave'); nW = numel(wv);
 kDiff = 0.42 * 2.8 / 3.0;                                 % px per um of wavelength (f/2.8, 3 um pixels)
 sigmaW = sqrt(max(sigma_px^2 + kDiff^2 * ((wv(:)' / 1000).^2 - 0.55^2), 0.01));
+if opts.mono                                              % one Gaussian: signal-weighted mean variance
+    sigB = sqrt(max(sigma_px^2 + kDiff^2 * ((wv0(:)' / 1000).^2 - 0.55^2), 0.01));
+    sigmaW = sqrt(sum(bandW(:)' .* sigB.^2) / sum(bandW));
+end
 optics = siSynthetic('gaussian', oi, sigmaW * 3, ones(1, nW));
 optics = opticsSet(optics, 'focal length', 914.7 * 3e-6);
 optics = opticsSet(optics, 'fnumber', 2.8);
@@ -117,6 +147,13 @@ oi = oiSet(oi, 'optics offaxis method', 'skip');          % until flat frames me
 oi = oiCompute(oi, scene, 'crop', true);
 
 sensor = s2r.ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
+if opts.mono                                              % QE is already in the signal: QE = 1 at 550 nm.
+    % Set the fields directly: pixelSet treats a scalar QE as a multiplier on the existing curve and
+    % leaves ISETCam's default 31-sample QE in place (sizes then mismatch in SignalCurrentDensity).
+    px = sensorGet(sensor, 'pixel');
+    px.spectrum.wave = 550; px.spectralQE = 1;
+    sensor = sensorSet(sensor, 'pixel', px);
+end
 p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
 sensor = sensorSet(sensor, 'pixel size constant fill factor', [p p]);
 sensor = sensorSet(sensor, 'size', [H W]);
@@ -139,7 +176,7 @@ end
 if isempty(opts.exposure_s)
     w = oiGet(oi, 'wave');
     qe = sensorGet(sensor, 'spectral qe');                % pixel QE x colour filter x IR filter
-    rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * (w(2) - w(1)) * ...
+    rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * oiGet(oi, 'binwidth') * ...
         prod(sensorGet(sensor, 'pixel size')) * sensorGet(sensor, 'pixel fill factor');
     if opts.toneCurve && opts.aeTarget > 0
         % The camera's own AE, MEASURED (s2r.measure.ae_probe, 4 indoor scenes, VALIDATION §5): it holds

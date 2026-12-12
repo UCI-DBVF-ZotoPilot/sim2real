@@ -32,6 +32,7 @@ arguments
     opts.At (1,2) double = [30.48 0]                    % payload position on the field (open grass)
     opts.Sun double = []                                % [elevation azimuth lux] override
     opts.KeepExr (1,1) logical = false
+    opts.Mono (1,1) logical = true                      % s2r.twinRender 'mono': camera stage 8.4 -> 1.5 s
 end
 s2r.isetInit();
 p = s2r.paths();
@@ -81,12 +82,12 @@ for i = 1:height(T)
     fprintf('\n[sequence] %d/%d %s: t %.2f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg\n', ...
         i, height(T), name, T.t_s(i), h, cam(1:2) - at, yaw);
     R = s2r.twinRender(thisR, fDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - zRing, ...
-        'meanLuminance', -1, 'radianceScale', radianceScale);
+        'meanLuminance', -1, 'radianceScale', radianceScale, 'mono', opts.Mono);
     s2r.writeJson(fullfile(fDir, 'pose.json'), struct('frame', T.frame(i), 't_s', T.t_s(i), ...
         'camera_from_m', cam, 'camera_to_m', [cam(1:2) 0], 'camera_up', up, 'cam_yaw_deg', yaw, ...
         'height_m', h, 'payload_at_m', at, 'payload_yaw_deg', opts.PayloadYaw, 'lift_m', lift, ...
         'ring_z_m', g.ring_z_m, 'rings', opts.Rings, 'floor', opts.Floor, 'spp', opts.Spp, ...
-        'exposure_s', R.exposure_s, 'radiance_scale', radianceScale));
+        'exposure_s', R.exposure_s, 'radiance_scale', radianceScale, 'mono_camera_stage', opts.Mono));
     if opts.KeepExr, copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
     s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
 end
