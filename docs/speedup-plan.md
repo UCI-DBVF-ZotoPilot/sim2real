@@ -90,12 +90,67 @@ end to end (pbrt 14.6-15.4 s, gates 1.8 s), against ~57 s on 2026-12-08, so **3x
 found, median 0.32 px, ID 7; the shipped ROI tracker holds its ROI on 19/20 frames (2.7 ms vs 165 ms
 for a full-frame search).
 
+### 5. Keyframes + depth reprojection (sim2real, MEASURED)
+
+`s2r.renderPayloadPoses(..., 'KeyEvery', N)` renders frames 1, 1+N, ... and the last as keyframes:
+64 px more overscan (`KeyPad`), saving `key.mat` (mono signal, P.Z depth, LookAt). Every other
+frame is `s2r.reprojectMono` from its two bracketing keyframes, weighted by time, followed by the
+camera stage alone (no pbrt). The warp takes ~0.7 s.
+
+How it works: each keyframe's pixels become 3-D points from their z-depth. They are z-buffered into
+the target per keyframe, and each target pixel samples that keyframe (cubic) where its depth
+agrees. Keyframes whose depths agree within 1% + 5 cm are blended. Otherwise a directly splatted
+keyframe wins over a crack-filled one, and failing that the nearer surface. Camera axes are
+`s2r.eval.field.camera_pose`: P.Z is z-depth, and u = f x/z at the grid centre with f = 914.513 px.
+
+Tests:
+- **Analytic scene** (ground plane + raised plate, keyframes 0.1 s apart on the descent):
+  - a keyframe warped onto its own pose is exact (1e-14);
+  - away from the plate outline, error is 5e-3 at 9.7 m and 2e-5 at 2.2 m;
+  - cubic resampling cuts the fine-texture error 10x against bilinear.
+- **Real scene** (`keytest_9m`, `keytest_2m`): keyframes 0.1 s apart (N = 10 at 100 FPS); the
+  middle pose is also rendered twice (`RefRuns`, pbrt `--seed 1/2`); `docs/results/render_speedup/keycmp.m`,
+  `keydet.py`.
+
+| | 9.73 m | 2.20 m |
+|---|---|---|
+| pixels blended from both keys | 100% | 99.8% |
+| signal bias vs render (floor) | +0.007% (+0.003%) | -0.022% (+0.015%) |
+| DN rms vs render 1, same exposure and seed (render 2: floor) | 2.67 (2.42) | 3.18 (2.44) |
+| payload registration (Lucas-Kanade on the payload disc) | 0.03 px | 0.003 px |
+| detector: centre error / rings / ID (renders) | 0.40 px / 3 / 7 (0.26-0.30 / 3 / 7) | 0.19 px / 10 / 7 (0.08 / 10 / 7) |
+
+Findings on the way:
+- The first version shared one z-buffer between the two keyframes. It biased the 2.2 m grass by
+  +0.7%: at blade edges the nearer of two noisy depths picks the sunlit blade over the shaded
+  ground. Per-keyframe depth with a 1% + 5 cm agreement band removed the bias; a 0.2% + 0.5 cm band
+  gave +1.5%.
+- At 9.7 m the rendered rings are almost pixel-sharp (high-pass content 39% of the signal), so any
+  sub-pixel resampling softens them. A half-pixel cubic round trip of the render itself loses 14.6%
+  rms on the payload; the warp loses 12%. After the camera's 0.6 px blur: 5.0% vs 2.2% floor.
+- Known limit: the payload's silhouette against the grass at low height. Its pixels mix two depths
+  0.4 m apart; at 2.2 m a 2-3 px band at the rim is off by 18% rms after blur (floor 3%; ~2.6k px).
+  Preferring the off-edge keyframe did not help, and not splatting edge pixels made it worse (it
+  also drops grass-blade edges). Remedy: closer keyframes near the ground, where payload/ground
+  parallax grows as 1/h² (7.6 px per 0.05 s at 2.2 m).
+- Keyframe films are 1472x968, which raises the GPU estimate to 7.5 GiB at the 524288 queue cap.
+  The host gate (estimate + 4 GiB commit) refused that, so keyframes run with `PBRT_MAX_SAMPLES` 327680.
+
+### Result: 0.5 s of the descent at 100 FPS (steps 1-3 + 5, N = 10)
+
+51 frames (10 -> 9.33 m), 6 keyframes + 45 warped: 4.2 min in total, MATLAB start-up included, so
+4.9 s per frame on average (keyframes ~25 s, warped frames ~2 s), against ~19 s for steps 1-3 and
+~57 s on 2026-12-08: **12x**. No warped pixel needed inpainting. Tracking (`../tracking_tests`,
+`descent100_A7_0p5s`): 51/51 found, the shipped ROI tracker stays in ROI on 50/51 (1.4 ms), median
+error 0.28 px, ID 7 on every frame; keyframes 0.27 / 0.34 px, warped frames 0.28 / 0.43 px (median
+/ max). At this rate the full 601-frame descent is ~50 min.
+
 ## Next, in order
 
 | # | step | saving | risk | proof first |
 |---|---|---|---|---|
-| 4 | **piRead once per sequence;** host and GPU checks stay per frame | ~1 s | low | same frames before and after |
-| 5 | **Keyframes + depth reprojection:** render every Nth pose with depth (`P` channels, world space) and overscan; warp the mono signal from the two bracketing keyframes into every 100 FPS pose; camera stage per frame. N ≈ 8-10 (disocclusion ≤ 7 px around the payload, scale change ≤ 3%), adaptive with height. Bidirectional reprojection: Yang et al., ACM TOG 2011. Tools in the venv: `cv2.remap`, `scipy.ndimage.map_coordinates`. | 601 frames → 61-76 pbrt renders | medium: glossy black plastic and the payload's parallax need measuring | 2 keyframes + the middle pose rendered twice (noise floor) at 2 m and at 9 m; warped vs rendered per region; tracker identical |
+| 4 | **piRead once per sequence;** host and GPU checks stay per frame. Now matters most on warped frames (~1 s of their ~2 s) | ~1 s | low | same frames before and after |
+| 5b | **Keyframe spacing adaptive with height:** keep payload/ground parallax between a keyframe and its frames under a few px (the silhouette limit above) | quality low down | low | keytest_2m silhouette band vs N |
 | 6 | **One pbrt process for many poses** (pbrt's interactive mode already moves the camera and resets the film without rebuilding the scene) | ~5 s per keyframe (start-up, BVH, parse) | medium: pbrt patch | 3 poses in one run vs 3 separate runs |
 | 7 | spp trade (64 vs 128) | up to ~2x on pbrt | noise | DN noise vs the read-noise floor |
 

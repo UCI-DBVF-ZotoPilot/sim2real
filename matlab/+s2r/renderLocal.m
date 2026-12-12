@@ -111,6 +111,9 @@ if ~isempty(exe)
     else
         devFlag = '';
     end
+    if ~isempty(getenv('S2R_PBRT_SEED'))                 % a second, independent render (noise floor)
+        devFlag = sprintf('%s--seed %d ', devFlag, round(str2double(getenv('S2R_PBRT_SEED'))));
+    end
     if strcmp(getenv('S2R_PBRT_PROFILE'), '1')
         devFlag = sprintf('%s--stats --log-file "%s" ', devFlag, fullfile(sceneDir, 'renderings', [base '_pbrt.log']));
     end

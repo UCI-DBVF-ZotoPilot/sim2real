@@ -33,7 +33,15 @@ arguments
     opts.Sun double = []                                % [elevation azimuth lux] override
     opts.KeepExr (1,1) logical = false
     opts.Mono (1,1) logical = true                      % s2r.twinRender 'mono': camera stage 8.4 -> 1.5 s
+    opts.KeyEvery (1,1) double {mustBeInteger, mustBeNonnegative} = 0   % 0: render every frame
+    opts.KeyPad (1,1) double {mustBeInteger, mustBeNonnegative} = 64    % keyframe overscan, px per side
+    opts.RefRuns (1,1) double {mustBeInteger, mustBeNonnegative} = 0    % also render warped frames (test)
 end
+% Keyframes (opts.KeyEvery = N > 0, docs/speedup-plan.md step 5): frames 1, 1+N, 1+2N, ... and the last
+% are rendered with opts.KeyPad more overscan and save key.mat (mono signal, depth, LookAt); every other
+% frame is s2r.reprojectMono from its two bracketing keyframes (weighted by time) and then runs the
+% camera stage only. opts.RefRuns = R also renders each warped frame R times in full into
+% <outDir>/ref<r>/fNNNN (pbrt --seed r), to measure the warp against the render's own noise.
 s2r.isetInit();
 p = s2r.paths();
 python = s2r.config().python;
@@ -65,31 +73,102 @@ oldLintCache = getenv('S2R_LINT_CACHE');
 setenv('S2R_LINT_CACHE', '1');
 restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 
-for i = 1:height(T)
+n = height(T);
+isKey = true(n, 1);
+if opts.KeyEvery > 0
+    if ~opts.Mono, error('s2r.renderPayloadPoses: KeyEvery needs Mono'); end
+    isKey = mod((0:n - 1)', opts.KeyEvery) == 0; isKey(n) = true;
+end
+keyIdx = find(isKey);
+pose = @(i) deal([at + [T.cam_dx_m(i) T.cam_dy_m(i)], T.height_m(i)], ...
+    [sind(T.cam_yaw_deg(i)) cosd(T.cam_yaw_deg(i)) 0]);
+base = {'W', W, 'H', H, 'spp', opts.Spp, 'meanLuminance', -1, 'radianceScale', radianceScale, 'mono', opts.Mono};
+
+% pass 1: keyframes (every frame when KeyEvery = 0); pass 2: frames between keyframes, then references
+order = [keyIdx; find(~isKey)];
+for i = order(:)'
     if isfile(p.stopFile)
         fprintf('[sequence] STOP_SWEEP found, stopping before frame %d\n', T.frame(i)); break
     end
     name = sprintf('f%04d', T.frame(i));
     fDir = fullfile(outDir, name);
-    if isfile(fullfile(fDir, '3_mjpeg.png')), fprintf('[sequence] %s done, skipping\n', name); continue; end
-    h = T.height_m(i); yaw = T.cam_yaw_deg(i);
-    cam = [at + [T.cam_dx_m(i) T.cam_dy_m(i)], h];
-    up = [sind(yaw) cosd(yaw) 0];
-    thisR = piRead(fullfile(sceneDir, [sceneName '.pbrt']), 'exporter', 'Copy');
-    thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
-    thisR.lights = lights;
-    thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', up);
-    fprintf('\n[sequence] %d/%d %s: t %.2f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg\n', ...
-        i, height(T), name, T.t_s(i), h, cam(1:2) - at, yaw);
-    R = s2r.twinRender(thisR, fDir, 'W', W, 'H', H, 'spp', opts.Spp, 'distance_m', h - zRing, ...
-        'meanLuminance', -1, 'radianceScale', radianceScale, 'mono', opts.Mono);
-    s2r.writeJson(fullfile(fDir, 'pose.json'), struct('frame', T.frame(i), 't_s', T.t_s(i), ...
-        'camera_from_m', cam, 'camera_to_m', [cam(1:2) 0], 'camera_up', up, 'cam_yaw_deg', yaw, ...
-        'height_m', h, 'payload_at_m', at, 'payload_yaw_deg', opts.PayloadYaw, 'lift_m', lift, ...
-        'ring_z_m', g.ring_z_m, 'rings', opts.Rings, 'floor', opts.Floor, 'spp', opts.Spp, ...
-        'exposure_s', R.exposure_s, 'radiance_scale', radianceScale, 'mono_camera_stage', opts.Mono));
-    if opts.KeepExr, copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
-    s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+    [cam, up] = pose(i); h = cam(3);
+    meta = struct('keyframe', isKey(i));
+    if ~isfile(fullfile(fDir, '3_mjpeg.png'))
+        fprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg\n', ...
+            find(order == i), n, name, repmat(' (keyframe)', 1, isKey(i) && opts.KeyEvery > 0), T.t_s(i), h, ...
+            cam(1:2) - at, T.cam_yaw_deg(i));
+        thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up);
+        if isKey(i) && opts.KeyEvery > 0
+            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', h - zRing, 'extraPad', opts.KeyPad, ...
+                'saveKey', fullfile(fDir, 'key.mat'));
+        elseif isKey(i)
+            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', h - zRing);
+        else
+            a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
+            tw = tic;
+            K = [loadKey(outDir, T.frame(a)), loadKey(outDir, T.frame(b))];
+            u = (T.t_s(i) - T.t_s(a)) / (T.t_s(b) - T.t_s(a));
+            K(1).w = 1 - u; K(2).w = u;
+            pad = round([W H] / 40);
+            tg = struct('from', cam, 'to', [cam(1:2) 0], 'up', up, 'f', K(1).f, 'size', [H W] + 2 * pad([2 1]));
+            [S, info] = s2r.reprojectMono(K, tg);
+            tWarp = toc(tw);
+            fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
+                T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
+            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', h - zRing, ...
+                'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
+            meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
+        end
+        writePose(fDir, T, i, cam, up, at, lift, g, opts, R.exposure_s, radianceScale, meta);
+        if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
+        s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+    else
+        fprintf('[sequence] %s done, skipping\n', name);
+    end
+    if ~isKey(i)
+        for r = 1:opts.RefRuns                          % full renders of this warped pose (test)
+            rDir = fullfile(outDir, sprintf('ref%d', r), name);
+            if isfile(fullfile(rDir, '3_mjpeg.png')), continue; end
+            setenv('S2R_PBRT_SEED', num2str(r));
+            restoreSeed = onCleanup(@() setenv('S2R_PBRT_SEED', ''));
+            fprintf('\n[sequence] %s reference render %d (pbrt --seed %d)\n', name, r, r);
+            thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up);
+            R = s2r.twinRender(thisR, rDir, base{:}, 'distance_m', h - zRing, 'extraPad', opts.KeyPad, ...
+                'saveKey', fullfile(rDir, 'key.mat'));
+            clear restoreSeed
+            writePose(rDir, T, i, cam, up, at, lift, g, opts, R.exposure_s, radianceScale, struct('keyframe', true));
+            s2r.mjpegStage(fullfile(rDir, '2_sensor_dn.png'));
+        end
+    end
 end
 fprintf('[sequence] wrote %s\n', outDir);
+end
+
+function thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up)
+thisR = piRead(fullfile(sceneDir, [sceneName '.pbrt']), 'exporter', 'Copy');
+thisR.set('outputfile', fullfile(piRootPath, 'local', sceneName, [sceneName '.pbrt']));
+thisR.lights = lights;
+thisR.set('from', cam); thisR.set('to', [cam(1:2) 0]); thisR.set('up', up);
+end
+
+function K = loadKey(outDir, frame)
+% the last two keyframes stay in memory: consecutive warped frames share them
+persistent cache
+if isempty(cache), cache = struct('file', {}, 'K', {}); end
+f = fullfile(outDir, sprintf('f%04d', frame), 'key.mat');
+hit = find(strcmp({cache.file}, f), 1);
+if ~isempty(hit), K = cache(hit).K; return; end
+K = load(f);
+cache = [cache(max(end, 1):end), struct('file', f, 'K', K)];   % keep the newest one plus this
+end
+
+function writePose(fDir, T, i, cam, up, at, lift, g, opts, exposure_s, radianceScale, meta)
+s = struct('frame', T.frame(i), 't_s', T.t_s(i), ...
+    'camera_from_m', cam, 'camera_to_m', [cam(1:2) 0], 'camera_up', up, 'cam_yaw_deg', T.cam_yaw_deg(i), ...
+    'height_m', cam(3), 'payload_at_m', at, 'payload_yaw_deg', opts.PayloadYaw, 'lift_m', lift, ...
+    'ring_z_m', g.ring_z_m, 'rings', opts.Rings, 'floor', opts.Floor, 'spp', opts.Spp, ...
+    'exposure_s', exposure_s, 'radiance_scale', radianceScale, 'mono_camera_stage', opts.Mono);
+for f = fieldnames(meta)', s.(f{1}) = meta.(f{1}); end
+s2r.writeJson(fullfile(fDir, 'pose.json'), s);
 end

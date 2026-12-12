@@ -34,7 +34,14 @@ arguments
     opts.sGain (1,1) double = 1          % x electrons->s: analog gain (~x10.5 at gain 100) or conversion-gain error
     opts.gamma (1,1) double = 100        % UVC GAMMA, approx. z' = 255 (z/255)^(100/GAMMA) (tone_probe.json)
     opts.mono (1,1) logical = false      % collapse the bands into the sensor's QE-weighted signal first
+    opts.extraPad (1,1) double {mustBeInteger, mustBeNonnegative} = 0  % keyframes: more overscan, px per side
+    opts.saveKey char = ''               % mono: save the overscan signal + depth + camera (s2r.reprojectMono)
+    opts.monoIn struct = struct([])      % mono: skip the render; S (overscan grid), bandW, wave
 end
+% Keyframe reprojection (docs/speedup-plan.md, step 5): a keyframe renders with extraPad more overscan
+% and saveKey writes its mono signal (radiance scale and QE x band width applied), P.Z depth and
+% LookAt; the frame itself is then cropped back to the normal overscan. Frames between keyframes
+% come from s2r.reprojectMono and enter here as monoIn (no pbrt), already radiance-scaled.
 % opts.mono (docs/speedup-plan.md, step 3): the OV9281 is monochrome, so everything after the EXR is
 % linear in the QE-weighted band sum except the per-band diffraction blur. With mono, the bands are
 % summed once (photons x QE x band width) into a single-wavelength scene, whose sensor QE is 1 (ISETCam
@@ -52,9 +59,26 @@ thisR.set('rays per pixel', opts.spp);
 fov0 = thisR.get('fov');                                  % short axis, as the scene was written
 fRender = (H / 2) / tand(fov0 / 2);
 pad = round([W H] / 40);
-thisR.set('film resolution', [W H] + 2 * pad);
-thisR.set('fov', 2 * atand((H / 2 + pad(2)) / fRender));
+padK = pad + opts.extraPad;
+thisR.set('film resolution', [W H] + 2 * padK);
+thisR.set('fov', 2 * atand((H / 2 + padK(2)) / fRender));
+if ~isempty(opts.monoIn) || ~isempty(opts.saveKey)
+    assert(opts.mono, 's2r.twinRender: monoIn and saveKey need ''mono'', true');
+end
 
+if ~isempty(opts.monoIn)
+    exr = '';
+    thisR.set('fov', fov0);
+    thisR.set('film resolution', [W H]);
+    if ~isequal(size(opts.monoIn.S), [H W] + 2 * pad([2 1]))
+        error('s2r.twinRender: monoIn.S is %s, expected %dx%d', mat2str(size(opts.monoIn.S)), H + 2 * pad(2), W + 2 * pad(1));
+    end
+    wv0 = opts.monoIn.wave; bandW = opts.monoIn.bandW;
+    scene = sceneCreate('empty');
+    scene = sceneSet(scene, 'wavelength', 550);
+    scene = sceneSet(scene, 'photons', double(opts.monoIn.S));
+    scene = sceneSet(scene, 'depth map', ones(size(opts.monoIn.S)));
+else    % render (or read) path, up to the crop below; left unindented to keep the diff readable
 if isempty(opts.exr)
     piWrite(thisR);
     if strcmpi(thisR.get('exporter'), 'copy') && ~isempty(thisR.lights)
@@ -96,6 +120,24 @@ if opts.mono
     scene = sceneSet(scene, 'depth map', ones(size(phB, 1), size(phB, 2)));
     scene = sceneSet(scene, 'fov', fov);
     clear phB S0
+end
+if ~isempty(opts.saveKey)
+    key = struct('S', single(sceneGet(scene, 'photons')), 'Z', single(exrread(exr, Channels = "P.Z")), ...
+        'from', thisR.get('from'), 'to', thisR.get('to'), 'up', thisR.get('up'), 'f', fRender, ...
+        'bandW', bandW, 'wave', wv0, 'radianceScale', opts.radianceScale);
+    save(opts.saveKey, '-struct', 'key', '-v7');
+end
+if opts.extraPad > 0                                      % back to the normal overscan grid
+    e = opts.extraPad;
+    ph = sceneGet(scene, 'photons'); ph = ph(e + 1:end - e, e + 1:end - e, :);
+    wv = sceneGet(scene, 'wave'); fov = sceneGet(scene, 'fov');
+    scene = sceneCreate('empty');
+    scene = sceneSet(scene, 'wavelength', wv);
+    scene = sceneSet(scene, 'photons', ph);
+    scene = sceneSet(scene, 'depth map', ones(size(ph, 1), size(ph, 2)));
+    scene = sceneSet(scene, 'fov', fov);
+    clear ph
+end
 end
 
 M = load(fullfile(P.camera, 'distortion', sprintf('map_%dx%d.mat', W, H)));
@@ -174,8 +216,7 @@ if opts.toneCurve
     gam = @(z) 255 * (z / 255) .^ (100 / opts.gamma);    % GAMMA control on top of the default curve
 end
 if isempty(opts.exposure_s)
-    w = oiGet(oi, 'wave');
-    qe = sensorGet(sensor, 'spectral qe');                % pixel QE x colour filter x IR filter
+    qe = sensorGet(sensor, 'spectral qe');               % pixel QE x colour filter x IR filter
     rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * oiGet(oi, 'binwidth') * ...
         prod(sensorGet(sensor, 'pixel size')) * sensorGet(sensor, 'pixel fill factor');
     if opts.toneCurve && opts.aeTarget > 0
