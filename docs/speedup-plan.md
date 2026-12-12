@@ -83,6 +83,13 @@ Frames 12-39 rendered with steps 1-2 took 12.6 min for 28 frames (~27 s each, in
 start-up), against ~57 s on 2026-12-08. The tracking study found 40/40 frames: median error 0.25 px,
 max 0.46 px, ID 7 on every frame (`../tracking_tests`).
 
+### Result: the 2026-12-11 hover (steps 1-3)
+
+20 frames at 5 m took 6.9 min in total, MATLAB start-up and the scene write included: ~19 s per frame
+end to end (pbrt 14.6-15.4 s, gates 1.8 s), against ~57 s on 2026-12-08, so **3x**. Tracking: 20/20
+found, median 0.32 px, ID 7; the shipped ROI tracker holds its ROI on 19/20 frames (2.7 ms vs 165 ms
+for a full-frame search).
+
 ## Next, in order
 
 | # | step | saving | risk | proof first |
