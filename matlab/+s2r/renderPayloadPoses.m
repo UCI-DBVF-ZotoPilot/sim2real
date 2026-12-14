@@ -36,6 +36,7 @@ arguments
     opts.KeyEvery (1,1) double {mustBeInteger, mustBeNonnegative} = 0   % 0: render every frame
     opts.KeyPad (1,1) double {mustBeInteger, mustBeNonnegative} = 64    % keyframe overscan, px per side
     opts.RefRuns (1,1) double {mustBeInteger, mustBeNonnegative} = 0    % also render warped frames (test)
+    opts.KeySS (1,1) double {mustBeInteger, mustBePositive} = 1        % keyframes at KeySS x resolution
 end
 % Keyframes (opts.KeyEvery = N > 0, docs/speedup-plan.md step 5): frames 1, 1+N, 1+2N, ... and the last
 % are rendered with opts.KeyPad more overscan and save key.mat (mono signal, depth, LookAt); every other
@@ -101,7 +102,7 @@ for i = order(:)'
         thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up);
         if isKey(i) && opts.KeyEvery > 0
             R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', h - zRing, 'extraPad', opts.KeyPad, ...
-                'saveKey', fullfile(fDir, 'key.mat'));
+                'saveKey', fullfile(fDir, 'key.mat'), 'keySS', opts.KeySS);
         elseif isKey(i)
             R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', h - zRing);
         else
@@ -112,7 +113,8 @@ for i = order(:)'
             K(1).w = 1 - u; K(2).w = u;
             pad = round([W H] / 40);
             tg = struct('from', cam, 'to', [cam(1:2) 0], 'up', up, 'f', K(1).f, 'size', [H W] + 2 * pad([2 1]));
-            [S, info] = s2r.reprojectMono(K, tg);
+            tg.f = tg.f / K(1).ss;                       % key f is at the key's resolution
+            [S, info] = s2r.reprojectMono(K, tg, 'ss', K(1).ss);
             tWarp = toc(tw);
             fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
                 T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
@@ -160,7 +162,8 @@ f = fullfile(outDir, sprintf('f%04d', frame), 'key.mat');
 hit = find(strcmp({cache.file}, f), 1);
 if ~isempty(hit), K = cache(hit).K; return; end
 K = load(f);
-cache = [cache(max(end, 1):end), struct('file', f, 'K', K)];   % keep the newest one plus this
+if ~isfield(K, 'ss'), K.ss = 1; end                     % keys written before keySS
+cache =[cache(max(end, 1):end), struct('file', f, 'K', K)];   % keep the newest one plus this
 end
 
 function writePose(fDir, T, i, cam, up, at, lift, g, opts, exposure_s, radianceScale, meta)

@@ -136,6 +136,39 @@ Findings on the way:
 - Keyframe films are 1472x968, which raises the GPU estimate to 7.5 GiB at the 524288 queue cap.
   The host gate (estimate + 4 GiB commit) refused that, so keyframes run with `PBRT_MAX_SAMPLES` 327680.
 
+### 5c. Accuracy check and 2x keyframes (2026-12-13/14, MEASURED)
+
+Pass rules (`docs/results/render_speedup/keyacc.py`; the user asked for "100%" accuracy, set as
+both rules):
+- **A, detector-equivalent:** same found / ID / ring count as two full renders of the pose; centre
+  within max(0.1 px, 2x the render-to-render scatter); DN within 1.5x render noise.
+- **B, pixels within noise:** after the camera's 0.6 px blur, warp-vs-render rms ≤ 1.25x
+  render-vs-render in the frame, the payload disc and the payload's outline.
+
+`twinRender 'keySS', 2` renders keyframes at 2x with spp/4 (same rays per output pixel; the scene's
+0.5 px box pixel filter makes 2x2 means exact). Frames are warped at 2x and averaged
+(`reprojectMono 'ss'`). The mono EXR is read band by band (`s2r.readMonoEXR`), with DN identical to
+the old path. pbrt takes 21-22 s per 2x keyframe vs 17-20 s at 1x; the warp takes 2.3 s.
+
+| x render noise (blurred) | 9.7 m, 1x → 2x keys | 2.2 m, 1x → 2x keys | 2.2 m, 2x, N = 4 | 2.2 m, 2x, N = 2 |
+|---|---|---|---|---|
+| frame | 1.19 → 1.06 | 1.44 → 1.13 | 0.99 | 0.96 |
+| payload | 2.74 → 1.26 | 1.44 → 1.06 | 1.01 | 1.01 |
+| outline band | 2.84 → 1.22 | 5.50 → 2.31 | 1.78 | 1.59 |
+| DN | 1.10 → 1.04 | 1.30 → 1.12 | 0.98 | 0.96 |
+| detector centre off vs renders | 0.127 → 0.093 px | 0.239 → 0.014 px | 0.012 px | 0.021 px |
+| A / B | FAIL → PASS / FAIL | FAIL → PASS / FAIL | PASS / FAIL | PASS / FAIL |
+
+What is left: the outermost pixel of the payload's outline against the grass. Those pixels are a
+sub-pixel mix of two surfaces 0.4 m apart, and the mix changes with viewpoint, so a 2-D warp cannot
+recreate it. The error barely shrinks with spacing (N = 2 still 1.59x, with the payload moving
+~0.8 px against the ground). Blending keys whose depths disagree helps at N = 2 (1.36-1.41x) but
+hurts at N = 10 (2.4-3.0x); linear sampling is worse. The 9.7 m payload's 1.26x is inside the
+measurement's own uncertainty (687 px, ±~0.08).
+
+Bug found on the way: `renderLocal` chose the device by spp ≥ 80, so 32 spp 2x keyframes ran on the
+CPU (367 s). It now uses total samples (≥ 2e7 -> GPU).
+
 ### Result: 0.5 s of the descent at 100 FPS (steps 1-3 + 5, N = 10)
 
 51 frames (10 -> 9.33 m), 6 keyframes + 45 warped: 4.2 min in total, MATLAB start-up included, so

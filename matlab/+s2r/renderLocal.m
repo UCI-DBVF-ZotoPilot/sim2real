@@ -44,7 +44,11 @@ if strcmpi(exe, 'docker') || ~isfile(exe), exe = ''; end
 if ~isempty(exe)
     dev = lower(getenv('PBRT_DEVICE'));
     if isempty(dev)
-        if thisR.get('rays per pixel') >= 80, dev = 'gpu'; else, dev = 'cpu'; end
+        % by total samples, not spp alone: a 2x supersampled keyframe (32 spp at 4x the pixels,
+        % twinRender keySS) went to the CPU on 2026-12-11 and took 367 s instead of ~20 s
+        res = thisR.get('film resolution');
+        nSamp = thisR.get('rays per pixel') * prod(res);
+        if thisR.get('rays per pixel') >= 80 || nSamp >= 2e7, dev = 'gpu'; else, dev = 'cpu'; end
     end
     here = fileparts(mfilename('fullpath'));
     python = cfg.python;

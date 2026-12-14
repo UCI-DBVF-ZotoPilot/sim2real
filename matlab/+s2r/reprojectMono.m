@@ -34,6 +34,11 @@ arguments
     opts.tolAbs (1,1) double = 0.05
     opts.interp (1,:) char = 'cubic'    % signal resampling; analytic test: 10x less error than linear
     opts.mode (1,:) char {mustBeMember(opts.mode, {'perkey', 'shared'})} = 'perkey'
+    opts.disagree (1,:) char {mustBeMember(opts.disagree, {'pick', 'blend'})} = 'pick'  % both valid, depths differ
+    opts.ss (1,1) double {mustBeInteger, mustBePositive} = 1  % warp on an ss x grid, then ss x ss means
+end                                                           % (keys from twinRender 'keySS', f x ss)
+if opts.ss > 1
+    tgt.size = tgt.size * opts.ss; tgt.f = tgt.f * opts.ss;
 end
 % Known limit (keytest_2m): the payload's silhouette against the grass. Its pixels mix two depths
 % 0.4 m apart, so at 2.2 m a ~2-3 px band around the rim is off by ~18% rms after the camera blur
@@ -99,6 +104,9 @@ else
     for k = 1:2
         m = pick == k; S(m) = s(m, k);
     end
+    if strcmp(opts.disagree, 'blend')                    % both keys sampled validly: blend anyway
+        S(disagree) = (s(disagree, :) * w') / sum(w);
+    end
     both = agree; one = pick > 0;
 end
 S = reshape(S, Ht, Wt);
@@ -108,6 +116,10 @@ if any(hole(:))
     S = regionfill(S0, hole);
 end
 S = max(S, 0);                                           % cubic overshoot at edges
+if opts.ss > 1                                           % 0.5 px box pixel filter: block means
+    k = opts.ss;
+    S = reshape(mean(reshape(S, k, Ht / k, k, Wt / k), [1 3]), Ht / k, Wt / k);
+end
 info = struct('both', nnz(both) / n, 'one', nnz(one) / n, 'disagree', nnz(disagree) / n, ...
     'filled', nnz(hole) / n);
 end

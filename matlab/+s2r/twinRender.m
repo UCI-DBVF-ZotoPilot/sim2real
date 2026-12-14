@@ -37,7 +37,12 @@ arguments
     opts.extraPad (1,1) double {mustBeInteger, mustBeNonnegative} = 0  % keyframes: more overscan, px per side
     opts.saveKey char = ''               % mono: save the overscan signal + depth + camera (s2r.reprojectMono)
     opts.monoIn struct = struct([])      % mono: skip the render; S (overscan grid), bandW, wave
+    opts.keySS (1,1) double {mustBeInteger, mustBePositive} = 1   % saveKey: render at keySS x, spp / keySS^2
 end
+% keySS (step 5c): the scene's pixel filter is a 0.5 px box, so a pixel is the exact area integral and
+% a keySS x render averaged keySS x keySS IS the 1x render (same rays per output pixel). The key keeps
+% the keySS x signal and depth (f x keySS), so frames warped from it are averaged down too
+% (s2r.reprojectMono 'ss') instead of interpolating sub-pixel detail from a 1x grid.
 % Keyframe reprojection (docs/speedup-plan.md, step 5): a keyframe renders with extraPad more overscan
 % and saveKey writes its mono signal (radiance scale and QE x band width applied), P.Z depth and
 % LookAt; the frame itself is then cropped back to the normal overscan. Frames between keyframes
@@ -52,7 +57,13 @@ P = s2r.paths();
 if ~isfolder(outDir), mkdir(outDir); end
 W = opts.W; H = opts.H;
 
-thisR.set('rays per pixel', opts.spp);
+ss = opts.keySS;
+if ss > 1
+    assert(opts.mono && ~isempty(opts.saveKey) && opts.meanLuminance <= 0 && ~isfinite(opts.maxWave), ...
+        's2r.twinRender: keySS needs mono, saveKey, meanLuminance -1 and no maxWave');
+    assert(mod(opts.spp, ss^2) == 0, 's2r.twinRender: spp %d is not a multiple of keySS^2', opts.spp);
+end
+thisR.set('rays per pixel', opts.spp / ss^2);
 % Overscan: the real optical centre is off-centre (+15, +9 px) and the lens distorts, so ~2% of
 % the real image lies outside a WxH pinhole render. Render a margin at the same focal length;
 % the warp below resamples it onto the real pixel grid (python -m s2r.camera.distortion).
@@ -60,7 +71,7 @@ fov0 = thisR.get('fov');                                  % short axis, as the s
 fRender = (H / 2) / tand(fov0 / 2);
 pad = round([W H] / 40);
 padK = pad + opts.extraPad;
-thisR.set('film resolution', [W H] + 2 * padK);
+thisR.set('film resolution', ([W H] + 2 * padK) * ss);
 thisR.set('fov', 2 * atand((H / 2 + padK(2)) / fRender));
 if ~isempty(opts.monoIn) || ~isempty(opts.saveKey)
     assert(opts.mono, 's2r.twinRender: monoIn and saveKey need ''mono'', true');
@@ -88,6 +99,26 @@ if isempty(opts.exr)
 else
     exr = opts.exr;
 end
+thisR.set('rays per pixel', opts.spp);
+if opts.mono && opts.meanLuminance <= 0 && ~isfinite(opts.maxWave)
+    % mono, absolute radiance: band by band straight into the signal (s2r.readMonoEXR), no band cube
+    [Sm, bandW, wv0] = s2r.readMonoEXR(exr, opts.radianceScale);
+    if ~isempty(opts.saveKey)
+        key = struct('S', single(Sm), 'Z', single(exrread(exr, Channels = "P.Z")), ...
+            'from', thisR.get('from'), 'to', thisR.get('to'), 'up', thisR.get('up'), 'f', fRender * ss, ...
+            'bandW', bandW, 'wave', wv0, 'radianceScale', opts.radianceScale, 'ss', ss);
+        save(opts.saveKey, '-struct', 'key', '-v7');
+    end
+    if ss > 1, Sm = boxDown(Sm, ss); end
+    thisR.set('fov', fov0);
+    thisR.set('film resolution', [W H]);
+    scene = sceneCreate('empty');
+    scene = sceneSet(scene, 'wavelength', 550);           % nominal; sensor QE is 1 there (below)
+    scene = sceneSet(scene, 'photons', Sm);
+    scene = sceneSet(scene, 'depth map', ones(size(Sm)));
+    scene = sceneSet(scene, 'fov', 2 * atand((W / 2 + padK(1)) / fRender));
+    clear Sm
+else
 % piEXR2ISET's steps, but any band count (31 visible, or 61 = 400-1000 nm from the NIR build)
 scene = s2r.readRadianceEXR(exr, thisR);
 thisR.set('fov', fov0);                                   % leave the recipe as we found it
@@ -126,6 +157,7 @@ if ~isempty(opts.saveKey)
         'from', thisR.get('from'), 'to', thisR.get('to'), 'up', thisR.get('up'), 'f', fRender, ...
         'bandW', bandW, 'wave', wv0, 'radianceScale', opts.radianceScale);
     save(opts.saveKey, '-struct', 'key', '-v7');
+end
 end
 if opts.extraPad > 0                                      % back to the normal overscan grid
     e = opts.extraPad;
@@ -270,4 +302,10 @@ fprintf('[twin] distance %.2f m: blur sigma %.2f px; scene mean %.0f cd/m2; expo
     z, sigma_px, sceneGet(scene, 'mean luminance'), 1000 * opts.exposure_s, mean(dn(:)), min(dn(:)), max(dn(:)));
 T = struct('scene', scene, 'oi', oi, 'sensor', sensor, 'dn', dn, 'sigma_px', sigma_px, ...
     'exposure_s', opts.exposure_s, 'exr', exr);
+end
+
+function S = boxDown(S, k)
+% k x k block means (a 0.5 px box pixel filter: exact for a k x supersampled render)
+[h, w] = size(S);
+S = reshape(mean(reshape(S, k, h / k, k, w / k), [1 3]), h / k, w / k);
 end
