@@ -135,3 +135,22 @@ Judgement calls are listed in the report. The main ones:
 - land speeds compressed to fit 601 frames;
 - 06's cited attitude band kept, with the fast band added on top (rate RMS 1.25 × the cited flight);
 - the burst parameter chosen with the video's kurtosis in view.
+
+### 05:05 Decision: next step and final render (orchestrator)
+
+**Chosen:** render `descent_mounted_light_s1` (prompt 08's realistic hard-mount descent, light wind)
+with prompt 07's measured configuration, then track it and make the team videos.
+
+**Why this over times of day or the drone's shadow:**
+- It closes tonight's chain: the new noise model, then the validated, faster pipeline, then the improved
+  tilt-aware tracker.
+- It is fully prepared: DryRun, truth, coverage and render plan were all checked on the CPU.
+- It fits the remaining night (~3.6 h).
+- Times of day and the drone's shadow need new scene and lighting work, and a design conversation with
+  the user about drone geometry and the sun schedule. They are better started with the user awake.
+
+**VRAM:** prompt 07 measured that queue caps above 327680 aren't faster at this film size. One pass
+fits in 7.1 GiB, at 13.0-13.4 vs 13.4-14.6 s/frame. So the 14-15 GiB target buys nothing here, and
+the render runs at ~3.5 GiB.
+
+**Thread:** the session "Overnight render: mounted light descent".
