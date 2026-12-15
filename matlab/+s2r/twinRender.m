@@ -192,8 +192,8 @@ else
     imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
 end
 
-% Optics: f = 914.7 px * 3 um (calibrated; datasheet EFL 2.8 mm), f/2.8 (Arducam datasheet),
-% measured Gaussian blur at this distance:
+% Optics (s2r.twinOptics): blur only, no magnification (the warp above already set the geometry);
+% f/2.8 (Arducam datasheet), measured Gaussian blur at this distance:
 % sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (s2r.measure.edge_sharpness; extrapolated past 0.8 m).
 oi = oiCreate('psf');
 oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
@@ -204,21 +204,15 @@ sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 % wavelength (Gaussian fit to the Airy core: sigma = 0.42 lambda N), so swap the 550 nm diffraction
 % term for each band's in quadrature. NIR focus shift of the lens is NOT modelled (prompt 02
 % measures it). docs/sensor/SPEC_AUDIT.md.
-wv = oiGet(oi, 'wave'); nW = numel(wv);
+wv = oiGet(oi, 'wave');
 kDiff = 0.42 * 2.8 / 3.0;                                 % px per um of wavelength (f/2.8, 3 um pixels)
 sigmaW = sqrt(max(sigma_px^2 + kDiff^2 * ((wv(:)' / 1000).^2 - 0.55^2), 0.01));
 if opts.mono                                              % one Gaussian: signal-weighted mean variance
     sigB = sqrt(max(sigma_px^2 + kDiff^2 * ((wv0(:)' / 1000).^2 - 0.55^2), 0.01));
     sigmaW = sqrt(sum(bandW(:)' .* sigB.^2) / sum(bandW));
 end
-optics = siSynthetic('gaussian', oi, sigmaW * 3, ones(1, nW));
-optics = opticsSet(optics, 'focal length', 914.7 * 3e-6);
-optics = opticsSet(optics, 'fnumber', 2.8);
-oi = oiSet(oi, 'optics', optics);
-oi = oiSet(oi, 'optics model', 'shiftInvariant');
-oi = oiSet(oi, 'compute method', 'opticsotf');
-oi = oiSet(oi, 'optics offaxis method', 'skip');          % until flat frames measure falloff
-oi = oiCompute(oi, scene, 'crop', true);
+p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
+[oi, imageScale] = s2r.twinOptics(scene, sigmaW, fRender, p);
 
 sensor = s2r.ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
 if opts.mono                                              % QE is already in the signal: QE = 1 at 550 nm.
@@ -228,7 +222,6 @@ if opts.mono                                              % QE is already in the
     px.spectrum.wave = 550; px.spectralQE = 1;
     sensor = sensorSet(sensor, 'pixel', px);
 end
-p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
 sensor = sensorSet(sensor, 'pixel size constant fill factor', [p p]);
 sensor = sensorSet(sensor, 'size', [H W]);
 sensor = sensorSet(sensor, 'auto exposure', false);
@@ -301,7 +294,7 @@ imwrite(uint8(dn), fullfile(outDir, '2_sensor_dn.png'));
 fprintf('[twin] distance %.2f m: blur sigma %.2f px; scene mean %.0f cd/m2; exposure %.3f ms; DN mean %.1f [%d %d]\n', ...
     z, sigma_px, sceneGet(scene, 'mean luminance'), 1000 * opts.exposure_s, mean(dn(:)), min(dn(:)), max(dn(:)));
 T = struct('scene', scene, 'oi', oi, 'sensor', sensor, 'dn', dn, 'sigma_px', sigma_px, ...
-    'exposure_s', opts.exposure_s, 'exr', exr);
+    'exposure_s', opts.exposure_s, 'exr', exr, 'optics_image_scale', imageScale);
 end
 
 function S = boxDown(S, k)

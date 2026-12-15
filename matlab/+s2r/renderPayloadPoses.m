@@ -154,6 +154,7 @@ for i = order(:)'
                 'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
             meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
         end
+        meta.optics_image_scale = R.optics_image_scale;      % 1: geometry-neutral optics (absent = before 2026-12-14)
         writePose(fDir, T, i, cam, up, to, at, lift, g, opts, R.exposure_s, radianceScale, meta);
         if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
         s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
@@ -171,7 +172,8 @@ for i = order(:)'
             R = s2r.twinRender(thisR, rDir, base{:}, 'distance_m', dist, 'extraPad', opts.KeyPad, ...
                 'saveKey', fullfile(rDir, 'key.mat'));
             clear restoreSeed
-            writePose(rDir, T, i, cam, up, to, at, lift, g, opts, R.exposure_s, radianceScale, struct('keyframe', true));
+            writePose(rDir, T, i, cam, up, to, at, lift, g, opts, R.exposure_s, radianceScale, ...
+                struct('keyframe', true, 'optics_image_scale', R.optics_image_scale));
             s2r.mjpegStage(fullfile(rDir, '2_sensor_dn.png'));
         end
     end

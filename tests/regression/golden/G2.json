@@ -1,8 +1,8 @@
 {
- "twin/2_sensor_dn.png": "7491f99689ead69efaa4c312e2815dfb307c088280215f76653574efa40500c2",
- "twin/3_mjpeg.png": "d889ac4354c32dad1f87a5dfecb5b00264e5581290102114b55612d457ad77f0",
+ "twin/2_sensor_dn.png": "d1b33a328aa70e76022cac90ffa3a9d0b5fca13f38d1144daf3a14a4b80c3966",
+ "twin/3_mjpeg.png": "fb145db4ebdd58f4ba15fedc4f25e5772db4a3e9f07c4317dc8e79ae63230542",
  "twin/twin.json": {
-  "exposure_s": 5.480487474418448e-05,
+  "exposure_s": 5.480196285106712e-05,
   "sigma_px": 0.6117845463020618
  }
 }
