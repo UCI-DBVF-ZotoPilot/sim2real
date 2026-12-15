@@ -1,0 +1,13 @@
+{
+  "page_mm": [
+    215.9,
+    279.4
+  ],
+  "pages": 2,
+  "angle_deg": 5.0,
+  "dpi": 600,
+  "margin_mm": 8.0,
+  "edge": "x(y) = W/2 + (y - H) tan(angle), y from the top of page 1; black on the left",
+  "scale_bar_mm": 50,
+  "note": "print greyscale (pigment black) at 100%"
+}
