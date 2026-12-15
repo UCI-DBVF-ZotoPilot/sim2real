@@ -64,6 +64,12 @@ if ~isempty(exe)
     % LookAt, which changes neither the features nor the memory/time estimate the lint checks, so a
     % passed lint is reused while everything else (other scene files' names and sizes, the main file
     % without LookAt, exe, bands, queue cap) is unchanged. Host and GPU preflights still run per frame.
+    % opt-in K-wavelength memory model (lint.py K_MODEL, env S2R_LINT_LAMBDA_PER_RAY): only for the build it
+    % was calibrated on; applied to a 61-wavelength exe it would under-estimate memory (2026-12-15)
+    kEnv = getenv('S2R_LINT_LAMBDA_PER_RAY');
+    if ~isempty(kEnv) && ~strcmp(kEnv, '0') && ~contains(lower(exe), sprintf('_k%s', kEnv))
+        error('s2r.renderLocal: S2R_LINT_LAMBDA_PER_RAY=%s but %s is not a _k%s build', kEnv, exe, kEnv);
+    end
     if isempty(lintCache), lintCache = containers.Map(); end
     lintKey = '';
     if strcmp(getenv('S2R_LINT_CACHE'), '1')

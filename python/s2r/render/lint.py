@@ -46,6 +46,17 @@ VRAM_RESERVE_GIB = 3.0                     # user 2026-12-08: budget = the card'
                                            # (15.9 GiB card -> 12.9 GiB; was 0.79 x 16 = 12.6, before that 0.6:
                                            # Blackwell hang reports cluster at >90% VRAM). s2r.renderLocal also
                                            # refuses if 1.25 x estimate + VRAM already in use > the card.
+# Opt-in memory model for builds whose rays carry K < bands wavelengths (pbrt patch 0008,
+# PBRT_S2R_LAMBDA_PER_RAY; build_nir_k16). OFF unless --lambda-per-ray / env S2R_LINT_LAMBDA_PER_RAY is set.
+# The default model sizes the queues at 225 B per film band per slot; a K16 build's queues hold K-sample
+# spectra, so it over-estimates them ~4x, while it leaves out the CUDA/OptiX context. Calibrated
+# 2026-12-15 (tracking_tests validation_07, Part 2 speed pass) on measured nvidia-smi peaks of
+# payload_grass 1344x840 K16 renders at 4 caps: 282240 / 376320 / 564480 / 1128960 slots peaked at
+# 3500 / 3776 / 4978 / 7224 MiB. Growth with slots is not linear (3.1-6.7 kB per extra slot between
+# points), so per slot is set to cover every point with >= 5 % margin: estimates 3.88 / 4.30 / 5.14 /
+# 7.67 GiB (+14 / +17 / +6 / +9 %). context = the remaining intercept minus this scene's `fixed`
+# term. Only calibrated K values are accepted.
+K_MODEL = {16: {"per_slot_b": 4800, "context_b": int(1.6 * 2 ** 30)}}
 
 
 def card_vram_gib():
@@ -133,6 +144,9 @@ def main():
     ap.add_argument("--vram-gb", type=float, default=None, help="card VRAM, GiB (default: from nvidia-smi, else 16)")
     ap.add_argument("--max-samples", type=int, default=int(os.environ.get("PBRT_MAX_SAMPLES", 1024 * 1024)),
                     help="pbrt wavefront slot cap (env PBRT_MAX_SAMPLES; pbrt default 1048576)")
+    ap.add_argument("--lambda-per-ray", type=int, default=int(os.environ.get("S2R_LINT_LAMBDA_PER_RAY", 0) or 0),
+                    help="opt-in: wavelengths per ray of a K build (K_MODEL); 0 = the default per-band model "
+                         "(env S2R_LINT_LAMBDA_PER_RAY)")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     lo, hi = (395, 705) if a.bands == 31 else (395, 1005)
@@ -251,6 +265,15 @@ def main():
         return film["x"] * math.ceil(film["y"] / passes)
 
     fixed = tris * 150 + sum(inst.values()) * 200 + pix * (a.bands + 25) * 4 * 2 + tex_bytes
+    kmodel = ""
+    if a.lambda_per_ray:
+        if a.lambda_per_ray not in K_MODEL:
+            err.append(f"--lambda-per-ray {a.lambda_per_ray}: no calibrated memory model (have {sorted(K_MODEL)})")
+        else:
+            km = K_MODEL[a.lambda_per_ray]
+            per_slot = km["per_slot_b"]
+            fixed += km["context_b"]
+            kmodel = f"; K{a.lambda_per_ray} memory model (opt-in)"
     slots = slots_for(a.max_samples)
     est = slots * per_slot + fixed
     if a.vram_gb is None:
@@ -269,7 +292,7 @@ def main():
     summary = (f"{a.scene.name}: {len(err)} errors, {len(warn)} warnings; film {film['x']}x{film['y']} @ {spp} spp; "
                f"{tris / 1e6:.2f} M unique tris, {sum(inst.values())} instances, textures {tex_bytes / 2**20:.0f} MiB; "
                f"{slots} queue slots; est. GPU memory {est / 2**30:.2f} GiB (budget {budget / 2**30:.1f}; "
-               f"safe PBRT_MAX_SAMPLES <= {safe}), est. time {t:.0f} s")
+               f"safe PBRT_MAX_SAMPLES <= {safe}), est. time {t:.0f} s{kmodel}")
     for e in err:
         print("ERROR", e)
     for w in warn:
