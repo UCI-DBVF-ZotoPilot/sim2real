@@ -75,3 +75,63 @@ recreate it: `git -C sim2real worktree add ../sim2real_orig_e76f256 e76f256`, th
 create `work/renders`. No GPU job is left running. The rollback tags are untouched.
 Open: the default lint under-estimates the 61-wavelength build (4.76 GiB est. vs 6.02 measured); pixel-level Monte
 Carlo noise at 128 spp is 1.4-2.2x the sensor noise; outer-ring edge bias (dual conic) not attempted.
+
+### Prompt 08: mounted-camera descent noise (04:30-05:05), done
+
+Report: `tracking_tests/frame_following/results/flight_noise_mounted/report.md` (forwardable summary at the top).
+CPU only: nothing rendered, no GPU job, nothing pushed.
+
+Commits (local):
+
+| repo | commit | what |
+|---|---|---|
+| tracking_tests | 55ca7ef | `flight_noise.py` profile `mounted_realistic`, `make_trajectory.py descent_mounted` / `--profile`, `noise_sources.md` (new sources + parameter tables) |
+| tracking_tests | 67d1f2b | `descent_mounted_light_s1` and `descent_mounted_moderate_s1` (+ `_estimate.csv`, `_meta.json`) |
+| tracking_tests | 808d74b | `results/flight_noise_mounted/`: video statistics, 06-vs-new comparison, checks, plots, scripts, render plan, report |
+| sim2real | (this block) | overnight log |
+
+**Video.** youtube-dl failed on YouTube ("The page needs to be reloaded"). yt-dlp 2026.12.12 fetched the 720p
+video-only stream into `dbvf_studies\_untrusted\ytdl\video\` (not versioned anywhere; the dbvf_studies root repo
+lists `_untrusted/` as untracked, so do not add it). Findings:
+- one frame in five is dropped and long freezes occur, so only 0.2-5 Hz is usable;
+- the camera is hard-mounted (it yaws and tilts with the airframe);
+- the rolling-shutter shear is as large as the frame motion but uncorrelated with it, so it is vibration
+  seen through the readout. It was fitted separately and excluded.
+
+**How accurate was 06?** Its amplitudes were about right (light-wind jitter 0.80° vs the video's 0.95-1.04° above
+0.5 Hz), but four shapes were wrong:
+- image-rate spectrum slope −2.0 vs −1.1, with too little 1-3 Hz attitude content;
+- Gaussian (kurtosis 3.2 vs 4.4-9.5);
+- constant-speed descent (time-to-contact slope −0.96 vs −0.3 to −0.7), and the descent speed varied a third to
+  half as much as the video's (CV 0.06 vs 0.16-0.19);
+- half the yaw rate.
+
+Its vibration amplitude is consistent with the video.
+
+**New profile.** It adds:
+- a land-mode taper, 1.73 → 1.0 m/s, 10 → 2 m in 6 s, below the VRS onset;
+- PX4's default vertical cascade on noisy estimates (surging; CV 0.10);
+- a closed-loop attitude band near the 20 rad/s crossover with gust-scale bursts (slope −1.5, kurtosis 4.4);
+- yaw wander.
+
+The 06 profile is byte-identical (all 15 files of the five 06 trajectories regenerate unchanged).
+
+**Checks passed:**
+- DryRun of both new CSVs (601 pose.json each);
+- `check_tilt.py --dryrun-tilt`: LookAt to 3.6e-15, and truth matches the generator;
+- footprint inside the grass (light: 13.7 m margin).
+
+**For the final render:** `descent_mounted_light_s1`, 601 frames.
+- The payload is never out of view: the outer ring stays ≥ 175 px from the edge and the image moves at most
+  4.6 px/frame.
+- Settings: K16, 128 spp, `PBRT_MAX_SAMPLES=327680` (optional `S2R_LINT_LAMBDA_PER_RAY=16`).
+- Expected time: ≈ 3 h 36 min.
+- The exact command and the first-frame checks are in `results/flight_noise_mounted/render_plan.md`.
+
+The moderate variant (out of view on frames 248-326) is generated, not planned.
+
+Judgement calls are listed in the report. The main ones:
+- HFOV 90° assumed for the video;
+- land speeds compressed to fit 601 frames;
+- 06's cited attitude band kept, with the fast band added on top (rate RMS 1.25 × the cited flight);
+- the burst parameter chosen with the video's kurtosis in view.
