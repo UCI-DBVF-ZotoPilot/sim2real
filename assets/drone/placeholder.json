@@ -1,0 +1,15 @@
+{
+ "_comment": "PLACEHOLDER drone for shadows (the user's real frame is unknown, 2026-12-15). Body frame: metres, origin at the camera's optical centre, x right, y forward (= image up), z up (= minus the optical axis). Everything sits above z = 0, so the down-looking camera never sees it. Replace with a STEP model via s2r.scene.drone --model <model.json> (see assets/drone/README.md).",
+ "type": "parametric_quad",
+ "motor_diagonal_m": 0.70,
+ "body_m": [0.20, 0.20, 0.06],
+ "body_bottom_above_camera_m": 0.03,
+ "arm_width_m": 0.03,
+ "arm_height_m": 0.02,
+ "motor_diameter_m": 0.035,
+ "motor_height_m": 0.03,
+ "prop_diameter_m": 0.254,
+ "prop_blades": 2,
+ "prop_chord_m": 0.025,
+ "material": "pl_black"
+}

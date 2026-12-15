@@ -37,6 +37,10 @@ function renderPayloadPoses(trajectoryCsv, outDir, opts)
 % and the attitude cam_roll_deg / cam_pitch_deg). The 61-band radiance EXR is not kept (opts.KeepExr)
 % to save ~150 MB per frame.
 %
+% opts.Sun = [elevation azimuth lux] relights the scene (s2r.scene.sun_schedule gives them per local time).
+% opts.Drone = a folder from `python -m s2r.scene.drone frames <csv> <folder>`: each frame's airframe include is
+% copied over the scene's drone_pose.pbrt before that frame renders, so the drone's shadow moves with the camera
+% (opts.DroneModel: the model JSON for a CAD airframe; '' = assets/drone/placeholder.json).
 % opts.DryRun = true writes only outDir/trajectory.csv and each frame's pose.json (exposure and
 % radiance scale null, "dry_run": true): no scene is written, nothing is rendered, ISET is not started.
 
@@ -56,12 +60,17 @@ arguments
     opts.RefRuns (1,1) double {mustBeInteger, mustBeNonnegative} = 0    % also render warped frames (test)
     opts.KeySS (1,1) double {mustBeInteger, mustBePositive} = 1        % keyframes at KeySS x resolution
     opts.DryRun (1,1) logical = false                   % pose.json only: no scene, no render
+    opts.Drone (1,:) char = ''                          % folder of per-frame airframe includes (s2r.scene.drone frames)
+    opts.DroneModel (1,:) char = ''                     % s2r.scene.drone model JSON ('' = placeholder)
 end
 % Keyframes (opts.KeyEvery = N > 0, docs/speedup-plan.md step 5): frames 1, 1+N, 1+2N, ... and the last
 % are rendered with opts.KeyPad more overscan and save key.mat (mono signal, depth, LookAt); every other
 % frame is s2r.reprojectMono from its two bracketing keyframes (weighted by time) and then runs the
 % camera stage only. opts.RefRuns = R also renders each warped frame R times in full into
 % <outDir>/ref<r>/fNNNN (pbrt --seed r), to measure the warp against the render's own noise.
+if ~isempty(opts.Drone) && opts.KeyEvery > 0      % a moving shadow breaks the keyframe warp
+    error('s2r.renderPayloadPoses: Drone needs KeyEvery = 0 (every frame rendered)');
+end
 if ~opts.DryRun, s2r.isetInit(); end
 p = s2r.paths();
 sceneName = 'payload_grass';
@@ -91,13 +100,19 @@ python = s2r.config().python;
 setpref('ISETDocker', 'workDir', fullfile(piRootPath, 'local'));
 
 % one scene for the whole sequence: the payload does not move
-[st, msg] = system(sprintf('"%s" -m s2r.scene.payload_field --yaw-deg %.2f --lift-m %.3f --at %.4f %.4f --rings %s --floor %s', ...
-    python, opts.PayloadYaw, lift, at, opts.Rings, opts.Floor));
+droneArgs = '';
+if ~isempty(opts.Drone)                                 % the airframe moves with the camera: an include per frame
+    droneArgs = ' --drone-dynamic';
+    if ~isempty(opts.DroneModel), droneArgs = sprintf('%s --drone-model "%s"', droneArgs, opts.DroneModel); end
+end
+[st, msg] = system(sprintf('"%s" -m s2r.scene.payload_field --yaw-deg %.2f --lift-m %.3f --at %.4f %.4f --rings %s --floor %s%s', ...
+    python, opts.PayloadYaw, lift, at, opts.Rings, opts.Floor, droneArgs));
 if st ~= 0, error('s2r.scene.payload_field failed: %s', msg); end
 sceneDir = fullfile(p.scenes, sceneName);
 meta = jsondecode(fileread(fullfile(sceneDir, 'scene_meta.json')));
 el = meta.sun_elevation_deg; az = meta.sun_azimuth_deg;
 if ~isempty(opts.Sun), el = opts.Sun(1); az = opts.Sun(2); meta.illuminance_lux = opts.Sun(3); end
+meta0lux = meta.illuminance_lux;                        % (meta is reused per frame below)
 sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];
 lights = s2r.sunSkyLights(sunDir, meta.sky_fraction * sind(el) / pi);
 radianceScale = s2r.whiteReferenceScale(sceneDir, meta, lights);
@@ -131,6 +146,11 @@ for i = order(:)'
         fprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg, roll %.1f, pitch %.1f deg\n', ...
             find(order == i), n, name, repmat(' (keyframe)', 1, isKey(i) && opts.KeyEvery > 0), T.t_s(i), h, ...
             cam(1:2) - at, T.cam_yaw_deg(i), T.cam_roll_deg(i), T.cam_pitch_deg(i));
+        if ~isempty(opts.Drone)                         % this frame's airframe (s2r.scene.drone frames)
+            dFile = fullfile(opts.Drone, sprintf('drone_f%04d.pbrt', T.frame(i)));
+            if ~isfile(dFile), error('s2r.renderPayloadPoses: no drone include %s', dFile); end
+            copyfile(dFile, fullfile(sceneDir, 'drone_pose.pbrt'));
+        end
         thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up, to);
         if isKey(i) && opts.KeyEvery > 0
             R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', dist, 'extraPad', opts.KeyPad, ...
@@ -155,6 +175,8 @@ for i = order(:)'
             meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
         end
         meta.optics_image_scale = R.optics_image_scale;      % 1: geometry-neutral optics (absent = before 2026-12-14)
+        if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [el az meta0lux]; end
+        if ~isempty(opts.Drone), meta.drone_include = dFile; end
         writePose(fDir, T, i, cam, up, to, at, lift, g, opts, R.exposure_s, radianceScale, meta);
         if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
         s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));

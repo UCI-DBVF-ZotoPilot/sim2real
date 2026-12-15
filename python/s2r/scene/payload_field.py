@@ -34,6 +34,10 @@ ap.add_argument("--drone", type=float, nargs=3, default=None, metavar=("X", "Y",
                 help="add the drone's silhouette 3 cm above this point (the camera), so it casts a shadow")
 ap.add_argument("--drone-diag", type=float, default=0.70, help="motor-to-motor diagonal, m (PLACEHOLDER: real size unknown)")
 ap.add_argument("--drone-prop", type=float, default=0.254, help="prop diameter, m (10 in, PLACEHOLDER)")
+ap.add_argument("--drone-dynamic", action="store_true",
+                help="Include drone_pose.pbrt (rewritten per frame by s2r.renderPayloadPoses from s2r.scene.drone)")
+ap.add_argument("--drone-model", default=None,
+                help="s2r.scene.drone model JSON; a step_mesh model's PLY parts are copied to geometry/drone")
 
 a = ap.parse_args()
 
@@ -76,6 +80,17 @@ if a.drone:
         ang = math.radians(45 + 90 * i)
         L.append(quad(dx + R * math.cos(ang), dy + R * math.sin(ang), a.drone_prop / 2, 0.0125, rng.uniform(0, math.pi)))
     L += ["AttributeEnd"]
+if a.drone_dynamic:
+    # the airframe moves with the camera: renderPayloadPoses copies each frame's include over drone_pose.pbrt
+    L += ['Include "drone_pose.pbrt"']
+    (out / "drone_pose.pbrt").write_text("# no drone yet (s2r.renderPayloadPoses writes it per frame)\n")
+    if a.drone_model:
+        from s2r.scene import drone as dr
+        dm = dr.load_model(a.drone_model)
+        if dm["type"] == "step_mesh":
+            (out / "geometry" / "drone").mkdir(parents=True, exist_ok=True)
+            for _, ply, _ in dr.step_parts(dm):
+                shutil.copy2(ply, out / "geometry" / "drone" / ply.name)
 L += [""]
 (out / "payload_world.pbrt").write_text("\n".join(L))
 
@@ -88,6 +103,8 @@ meta = json.loads((src / "scene_meta.json").read_text())
 meta["payload"] = dict(at_m=list(a.at), yaw_deg=a.yaw_deg, lift_m=a.lift_m, rings=a.rings, floor=a.floor,
                        drone=dict(at_m=a.drone, diag_m=a.drone_diag, prop_m=a.drone_prop)
                        if a.drone else None)
+if a.drone_dynamic:
+    meta["payload"]["drone_dynamic"] = dict(model=a.drone_model or "assets/drone/placeholder.json")
 meta["ring_bands_m"] = [b[:2] for b in paint["rings"]]
 (out / "scene_meta.json").write_text(json.dumps(meta, indent=1))
 print(f"wrote {out / (a.out + '.pbrt')}: payload at {a.at} m, yaw {a.yaw_deg:.0f}, lift {a.lift_m} m")
