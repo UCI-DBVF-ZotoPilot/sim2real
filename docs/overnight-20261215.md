@@ -154,3 +154,37 @@ fits in 7.1 GiB, at 13.0-13.4 vs 13.4-14.6 s/frame. So the 14-15 GiB target buys
 the render runs at ~3.5 GiB.
 
 **Thread:** the session "Overnight render: mounted light descent".
+
+### 08:15 Prompt 09: final render done, tracked, videos made
+
+**Render:** `descent_mounted_light_s1` rendered 601/601 frames, 05:03 -> 08:10 (3 h 07 min).
+- The exact plan command (K16, 128 spp, `PBRT_MAX_SAMPLES=327680`, `S2R_LINT_LAMBDA_PER_RAY=16`).
+- `--gpu` and `gpucheck` on every frame; pbrt status 0 on all frames.
+- pbrt 14.1 s mean, wall **18.7 s/frame** (plan: 21.6).
+- GPU peak 3502 MiB. Host commit free never below 5.54 GiB (5 s sampler); nothing else ran beside it.
+- System log since boot: 0 nvlddmkm / WHEA / Kernel-Power 41 events, before and after.
+- No GPU job is left running.
+
+**Tracking:** payload_vision 2aece37, on the CPU.
+- Found on 601/601 frames: no lock loss, no lost frames, no false locks.
+- ID 7 accepted on all 601 frames, with 0 wrong.
+
+Centre error, median / p95 / max:
+
+| tracker setting | centre error |
+|---|---|
+| labelling off | 0.111 / 0.434 / 0.581 px |
+| labelling on, no attitude | 0.361 / 0.715 / 0.895 px |
+| labelling on + `gravity_cam` | **0.042 / 0.223 / 0.375 px** |
+
+With attitude, every frame below 4 m is at most 0.085 px. The errors above 0.2 px are all at
+10.0-7.2 m, on inner-ring labels at about 10-11° roll. Without attitude, labelling is worse than
+the plain centre at every height, so labelling needs `gravity_cam` under tilt.
+
+**Files:**
+- Report: `tracking_tests/frame_following/results/flight_noise_mounted/render_result.md`
+  (tracking_tests 54c1b5f).
+- Videos, not committed:
+  - `results/flight_noise_mounted/video/mounted_descent_raw_realtime.mp4` (100 fps);
+  - `results/flight_noise_mounted/video/mounted_descent_annotated_labelled.mp4` (30 fps);
+  - a `README.txt` beside them.
