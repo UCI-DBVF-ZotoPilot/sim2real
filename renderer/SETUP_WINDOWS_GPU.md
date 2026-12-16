@@ -97,6 +97,10 @@ The rules that apply throughout ([`COMPATIBILITY.md`](COMPATIBILITY.md)):
     about 1% per pixel, with brightness unchanged. Seen 2026-12-15, cause not yet known.
 11. **First renders:** [`../docs/HANDOFF_test_render.md`](../docs/HANDOFF_test_render.md) section 4,
     option A, then one frame of option C. Read the `[render]` log line: `--gpu`, and `status 0`.
+12. **What comes next:**
+    - Finish the time-of-day sweep: [`../docs/HANDOFF_test_render.md`](../docs/HANDOFF_test_render.md) section 6.
+    - Then the next task: [`../docs/prompts/10-cpu-gpu-pipelining.md`](../docs/prompts/10-cpu-gpu-pipelining.md)
+      (CPU/GPU pipelining). Read it and its hard rules before starting.
 
 ## If something goes wrong
 

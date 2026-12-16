@@ -1,9 +1,72 @@
-# sim2real: current state (2026-12-06)
+# sim2real: current state (2026-12-15)
 
-**To resume:** say *"resume sim2real from RESUME.md"*. How we got here, including the dead ends, is
-in `docs/DEVELOPMENT.md`.
+**To resume:** read `CLAUDE.md` (rules, map of the three repos), then this section. Older sections further
+down are history from 2026-12-06..08: paths there predate the refactor (read `renders/...` as `work/renders/...`).
 
-**Layout since the 2026-12-08 refactor** (local git repo, no remote; plan in `docs/REFACTOR_PLAN.md`):
+## Now (2026-12-15)
+
+**Repos.** Three sibling repos under `dbvf_studies/`:
+- `sim2real` is the engine;
+- `payload_vision` is the flight detector;
+- `tracking_tests` holds studies and results.
+
+All three are private in the UCI-DBVF-ZotoPilot GitHub org (remote `dbvf`). History was cleaned on
+2026-12-15: no-reply author email, and the 2026-12-06 calibration captures were removed. The pbrt tree
+stays local; its source is `renderer/pbrt-win/patches/`.
+
+**Renderer.** `build_nir_k16/pbrt.exe`: ISET pbrt-v4 db02147 + 10 patches (tree 30c879a).
+- **Spectral sampling:** 61 film bands at 395–1005 nm; each ray carries 16 wavelengths (patch 0008).
+- **Verified 2026-12-15:** a fresh build from the patches is bit-identical to the production build. The
+  production build was rebuilt with patch 0010, the null-terminated OptiX PTX fix.
+- **Per frame** (RTX 5080 Laptop, grass, 128 spp): about 20 s wall, of which pbrt is 13–14.6 s; 3.5 GiB VRAM.
+- **New machine:** `renderer/SETUP_WINDOWS_GPU.md`, then `tests/renderer_check/check_renderer.m`.
+- **Open:** a rare run-to-run sampling difference, about 1% per pixel, mean unchanged
+  (`renderer/COMPATIBILITY.md`).
+
+**Speed-ups since 2026-12-08** (`docs/speedup-plan.md`, `docs/performance.md`; accuracy checked in
+`tracking_tests/.../validation_07/report.md`: as accurate as the original, 2.5× faster):
+- 16 wavelengths per ray;
+- lint reused within sequences;
+- mono camera stage;
+- keyframes + depth reprojection (`'KeyEvery'`; not with `'Drone'`);
+- 2× supersampled keyframes.
+
+The optics stage no longer magnifies the image by 0.3% (fixed 2026-12-14).
+
+**Sequences.** `s2r.renderPayloadPoses(trajectory.csv, outDir, ...)`:
+- camera roll and pitch columns, `'DryRun'`, `'Sun', [el az lux]`, `'Drone', folder`;
+- one frame at a time through every gate; resumable; stop with `work/STOP_SWEEP`.
+
+**Time of day + drone shadow (2026-12-15):**
+- `python -m s2r.scene.sun_schedule` gives the venue's sun for any local time (Fly-Off 2027-04-06..09).
+- `python -m s2r.scene.drone frames` writes per-frame airframe includes: the placeholder X-quad
+  (`assets/drone/placeholder.json`) or a real CAD airframe (STEP workflow in `assets/drone/README.md`).
+- **Finding:** in April the drone's shadow can't reach the payload in a nadir descent (sun ≤ 57.3°). When
+  it does reach the payload (payload ≥ 33° off-centre), detection fails at 5–10 m.
+- **Sweep, 08:00–18:00 hourly:** 752 of 1,120 frames rendered on the laptop. The other 8 jobs
+  (`tracking_tests/frame_following/time_of_day/jobs_remaining.csv`) run on the desktop
+  (`docs/HANDOFF_test_render.md` section 6). Scoring and the report come after
+  (`tracking_tests/.../time_of_day/eval_tod.py`).
+
+**Camera.** Settings are still placeholders.
+- The B0332 bench session (2026-12-16): `docs/sensor/calibration_20261216/` (shopping list, protocol,
+  results template) and tools in `python/s2r/measure/`.
+- **Flagged:** the shortest exposure may be 0.10–0.12 ms, not the twin's ~0.05 ms in full sun; the twin may
+  count the pixel's blur twice (0.52 vs 0.43 px).
+
+**Next, in order:**
+1. Desktop setup, then finish the time-of-day sweep.
+2. Score the sweep and write `tracking_tests/.../results/time_of_day/report.md`.
+3. **CPU/GPU pipelining:** `docs/prompts/10-cpu-gpu-pipelining.md`, on the desktop.
+4. Dual-conic test (the user's next detector idea).
+5. Put the calibration results into the twin.
+6. The real drone CAD; mitigate the shadow-on-payload miss.
+7. Make the sun spectrum and sky fraction vary with elevation (fixed at midday values now).
+
+## History (2026-12-06..08)
+
+
+**Layout since the 2026-12-08 refactor** (plan in `docs/REFACTOR_PLAN.md`):
 inputs in `assets/` (see `assets/README.md`), machine paths in `config/`, generated scenes in
 `work/scenes/`, renders in `work/renders/`, graceful sweep stop file `work/STOP_SWEEP`. Older notes
 below say `renders/...` and `scene/<scene>`: read those as `work/renders/...` and `work/scenes/<scene>`.

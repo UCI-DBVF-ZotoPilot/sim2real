@@ -199,6 +199,9 @@ so early and late hours are approximate. The drone is a placeholder until the re
 
 ## 6. Finishing the 2026-12-15 time-of-day sweep on this machine
 
+After the sweep, the next task on this machine is CPU/GPU pipelining:
+[`prompts/10-cpu-gpu-pipelining.md`](prompts/10-cpu-gpu-pipelining.md).
+
 The laptop was stopped cleanly at 19:58 on 2026-12-15 with 752 of 1,120 frames done. Eight jobs are
 left (368 frames): the worst-heading descents at 12:00-16:00 with the drone, and the no-drone comparisons
 at 08:00, 13:00 and 18:00 (every 30th frame). The sweep script is portable. It resolves paths relative to
