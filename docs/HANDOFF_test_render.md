@@ -77,7 +77,11 @@ are the core setup for a machine with no MATLAB yet.
    ```powershell
    py -m venv sim2real\.venv
    sim2real\.venv\Scripts\python -m pip install -e sim2real[mesh]
+   sim2real\.venv\Scripts\python -m pip install -e payload_vision opencv-python==5.1.0.95   # scoring only
    ```
+   - Get Python from python.org (64-bit), and tick "Add to PATH".
+   - The second line is only needed to score renders (`eval_tod.py`, `s2r.eval.payload`). It pins OpenCV to
+     the reference's version: OpenCV 5 changed a function's output shape that our code depends on.
 4. **pbrt-v4, our NIR build.** The camera has no IR-cut filter, so the scene is 61 bands over 395–1005 nm.
    - **Follow [`../renderer/SETUP_WINDOWS_GPU.md`](../renderer/SETUP_WINDOWS_GPU.md) step by step.** It
      covers the NVIDIA driver and Windows GPU settings (leave TDR and scheduling at their defaults; put
