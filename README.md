@@ -133,6 +133,7 @@ intended and has been checked.
 | file | about |
 |---|---|
 | [`RESUME.md`](RESUME.md) | current state, results so far, next steps |
+| [`docs/HANDOFF_test_render.md`](docs/HANDOFF_test_render.md) | setting up on another machine and first test renders (options, what can be rendered) |
 | [`docs/camera-calibration.md`](docs/camera-calibration.md) | measuring the real camera (lens, sharpness, noise, MJPEG) |
 | [`docs/sensor/VALIDATION.md`](docs/sensor/VALIDATION.md) | the camera model, parameter by parameter: measured vs assumed |
 | [`docs/sensor/PIPELINE_AUDIT.md`](docs/sensor/PIPELINE_AUDIT.md) | known gaps in the full pipeline, ranked |
