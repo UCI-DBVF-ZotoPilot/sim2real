@@ -9,3 +9,5 @@ tests/regression/_out/
 # machine-specific settings
 config/*.local.json
 *.egg-info/
+# Real camera captures (can show people or rooms) never go in git; they live in %TEMP%\sim2real\captures
+captures/
