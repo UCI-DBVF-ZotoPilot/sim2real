@@ -149,3 +149,28 @@ its paths first.
 **Known limits:** the camera settings are placeholders until the B0332 bench calibration
 (`docs/sensor/calibration_20261216/`). The sun spectrum and sky fraction are fixed at their midday values,
 so early and late hours are approximate. The drone is a placeholder until the real CAD arrives.
+
+## 6. Finishing the 2026-12-15 time-of-day sweep on this machine
+
+The laptop was stopped cleanly at 19:58 on 2026-12-15 with 752 of 1,120 frames done. Eight jobs are
+left (368 frames): the worst-heading descents at 12:00-16:00 with the drone, and the no-drone comparisons
+at 08:00, 13:00 and 18:00 (every 30th frame). The sweep script is portable. It resolves paths relative to
+the repos and regenerates the drone include folders, which are byte-identical to the laptop's (checked).
+
+1. Finish section 2 and do option A, then one frame of option C. This proves the build, the gates and
+   the drone path on this GPU. Also run `tests\regression\run.py check --matlab` once.
+2. Make sure `sim2real\work\STOP_SWEEP` does **not** exist.
+3. Run it in the background, one sweep only:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File tracking_tests\frame_following\time_of_day\run_sweep.ps1 -Jobs tracking_tests\frame_following\time_of_day\jobs_remaining.csv
+   ```
+   - The first frame's log, in `frame_following\renders\tod\_logs\`, must show `--gpu` and `status 0`.
+   - On the laptop's RTX 5080 a frame took about 20 s (14 s of it in pbrt). Expect it to be faster here.
+   - To stop it: create `STOP_SWEEP`. Re-running the same command resumes where it stopped.
+4. When it ends with `sweep loop ended`, send back the eight `frame_following\renders\tod\<job>` folders
+   and `_logs` (zip). Their names are the `name` column of `jobs_remaining.csv`. Scoring and the report
+   are done on the laptop, together with the 752 frames already there.
+
+Same pbrt build, scene, seeds and camera model, so the frames are equivalent to the laptop's. Note in
+the report that a different GPU rendered them: path-tracing noise differs run to run, with the same
+statistics.
