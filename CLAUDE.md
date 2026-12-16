@@ -60,6 +60,8 @@ Remotes: private repos in the UCI-DBVF-ZotoPilot GitHub org (remote name `dbvf`)
 - State, results, open items: `RESUME.md`.
 - Task briefs: `docs/prompts/NN-*.md`. **After setting up a new machine, the next one is
   `docs/prompts/10-cpu-gpu-pipelining.md`.**
+- Working from the Claude project (cloud vs desktop vs bench laptop, privacy rules, desktop auto-setup):
+  `docs/HANDOFF_claude_project.md`.
 - Setting up and doing first renders on another machine: `docs/HANDOFF_test_render.md`.
 - Speed and memory: `docs/performance.md`, `docs/speedup-plan.md`.
 - Camera model: `docs/sensor/VALIDATION.md`, `docs/sensor/PIPELINE_AUDIT.md`; bench calibration
