@@ -1,7 +1,7 @@
 From d07658a5b3beb1832fc218a8e641c3ad85b87f1b Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 03:22:17 -0800
-Subject: [PATCH 2/7] sim2real: build the GPU renderer with nvcc + MSVC on
+Subject: [PATCH 2/9] sim2real: build the GPU renderer with nvcc + MSVC on
  Windows
 
 - The g-buffer film's spectral-basis SVD (Eigen BDCSVD) moves to

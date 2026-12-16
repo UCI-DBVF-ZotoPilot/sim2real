@@ -79,11 +79,14 @@ are the core setup for a machine with no MATLAB yet.
    sim2real\.venv\Scripts\python -m pip install -e sim2real[mesh]
    ```
 4. **pbrt-v4, our NIR build.** The camera has no IR-cut filter, so the scene is 61 bands over 395–1005 nm.
-   - Build steps: [`../renderer/pbrt-win/README.md`](../renderer/pbrt-win/README.md). Clone the ISET fork at
-     db02147, `git am` the 8 patches, then run `build_win_gpu_cu129_nir.cmd build_nir_k16 16`.
-   - Toolchain: CUDA 12.9, OptiX SDK 8.0, VS 2022 (MSVC v143), an NVIDIA GPU, and a driver ≥ 576.02.
-     Check the teammate's GPU and driver against [`../renderer/COMPATIBILITY.md`](../renderer/COMPATIBILITY.md)
-     **before** building, and do a small render before any sweep.
+   - **Follow [`../renderer/SETUP_WINDOWS_GPU.md`](../renderer/SETUP_WINDOWS_GPU.md) step by step.** It
+     covers the NVIDIA driver and Windows GPU settings (leave TDR and scheduling at their defaults; put
+     the monitor on the integrated GPU if possible), CUDA 12.9.0, OptiX SDK 8.0.0, the MSVC 14.44 toolset,
+     GSL 2.8 through vcpkg, then cloning ISET's pbrt at db02147, `git am` of all **9** patches (the
+     tree-hash check proves the source is identical), and `build_win_gpu_cu129_nir.cmd build_nir_k16 16`.
+   - RTX 5090: same architecture (sm_120) as the reference RTX 5080, so the build flags are unchanged.
+     Still check the driver against [`../renderer/COMPATIBILITY.md`](../renderer/COMPATIBILITY.md), and do
+     a small render before any sweep.
    - No suitable NVIDIA GPU: renders still work on the CPU, either with the same build and
      `PBRT_DEVICE=cpu`, or through ISET's Docker path, but slowly. Use option A first, and keep spp low.
 5. **Machine config:** copy `config/sim2real.local.example.json` to `config/sim2real.local.json` and

@@ -3,7 +3,7 @@
 The renderer is pbrt-v4 as forked by ISET (`scienstanford/pbrt-v4` @ db02147, Apache-2.0),
 plus the commits in [`patches/`](patches/):
 - 0001 is the upstream mmp/pbrt-v4 b3428aa MSVC fix, by its original author;
-- 0002-0008 are our changes.
+- 0002-0009 are our changes (0009: the build script takes machine paths from `S2R_*` variables).
 
 Our code lives in its own files, under `src/pbrt/sim2real/`. The upstream files only call
 into it, and each call is marked `sim2real:`. The patches add a README in that folder with
@@ -19,11 +19,14 @@ git clone https://github.com/scienstanford/pbrt-v4.git --recursive
 cd pbrt-v4
 git switch -c sim2real db02147
 git am <path to sim2real>\renderer\pbrt-win\patches\*.patch
+git rev-parse HEAD^{tree}     # must print 327da3ded2752949e123fecee454769b0113e104
 sim2real\build_win_gpu_cu129_nir.cmd build_nir_k16 16   # production: 61-band film, 16 wavelengths per ray
 sim2real\build_win_gpu_cu129_nir.cmd                    # -> build_nir\pbrt.exe (61 per ray, the original)
 ```
 
-The toolchain and its compatibility checks are in [`../COMPATIBILITY.md`](../COMPATIBILITY.md).
+Full setup on a new machine (driver, CUDA, OptiX, VS toolset, GSL through vcpkg, build, checks):
+[`../SETUP_WINDOWS_GPU.md`](../SETUP_WINDOWS_GPU.md). The toolchain and its compatibility checks are in
+[`../COMPATIBILITY.md`](../COMPATIBILITY.md).
 
 `ARCHIVE_cuda13.4_black-image_attempt.patch` is the failed CUDA 13.4 attempt, kept for the record
 (`docs/DEVELOPMENT.md`).

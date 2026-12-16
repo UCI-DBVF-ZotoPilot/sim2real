@@ -1,4 +1,6 @@
-# Renderer toolchain: compatibility matrix (checked 2026-12-06)
+# Renderer toolchain: compatibility matrix (checked 2026-12-06; driver updated 2026-12-15)
+
+Setting up another machine: [`SETUP_WINDOWS_GPU.md`](SETUP_WINDOWS_GPU.md).
 
 Rule: check every pair against official sources before relying on the stack; field-test on this
 machine; re-check after any driver, toolkit or OS update.
@@ -7,7 +9,7 @@ machine; re-check after any driver, toolkit or OS update.
 |---|---|
 | GPU | RTX 5080 Laptop GPU, Blackwell, compute capability 12.0 (sm_120), 16 GB (16303 MiB) |
 | display | Windows WDDM; the NVIDIA GPU is shared with the desktop; TDR at Windows defaults (2 s) |
-| driver | 621.24 (Windows 32.0.16.2124, dated 2026-11-06) |
+| driver | 621.47 installed by 2026-12-15 (install date not recorded), field-proven by that day's sweeps; 621.24 (Windows 32.0.16.2124, dated 2026-11-06) when this matrix was checked |
 | CUDA toolkit | 12.9 |
 | OptiX SDK | 8.0.0 |
 | host compiler | MSVC 14.44.35207 (VS 2022 v143 toolset, installed under VS 18) |
