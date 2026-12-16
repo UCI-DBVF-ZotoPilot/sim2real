@@ -4,7 +4,7 @@ param([string]$Tests = 't1,t2,t3,t4,t5,t6')
 $ErrorActionPreference = 'Continue'
 $s = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $d = Join-Path $s 'lint_tests\mix_bisect'
-$pbrt = '%USERPROFILE%\projects\pbrt-v4-cu129\build_nir\pbrt.exe'
+$pbrt = Join-Path $env:USERPROFILE 'projects\pbrt-v4-cu129\build_nir\pbrt.exe'
 $env:PBRT_MAX_SAMPLES = '524288'
 Push-Location $d
 foreach ($t in ($Tests -split ',')) {

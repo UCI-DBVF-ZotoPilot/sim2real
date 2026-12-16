@@ -10,6 +10,7 @@ scene's elevation/azimuth plus a sky dome. RGB film: a look check, not the camer
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -18,7 +19,7 @@ import numpy as np
 
 import s2r.scene.field as W
 
-PBRT = Path(r"%USERPROFILE%/projects/pbrt-v4-cu129/build_nir/pbrt.exe")
+PBRT = Path(os.path.expandvars(r"%USERPROFILE%/projects/pbrt-v4-cu129/build_nir/pbrt.exe"))
 FT = W.FT
 
 

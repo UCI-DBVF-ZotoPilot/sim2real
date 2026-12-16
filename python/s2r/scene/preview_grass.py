@@ -8,6 +8,7 @@ RGB film (a look check of geometry, not the camera's NIR mono view).
 import argparse
 import json
 import math
+import os
 import subprocess
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import numpy as np
 import s2r.scene.field as W
 import s2r.scene.sward as S
 
-PBRT = Path(r"%USERPROFILE%/projects/pbrt-v4-cu129/build_nir/pbrt.exe")
+PBRT = Path(os.path.expandvars(r"%USERPROFILE%/projects/pbrt-v4-cu129/build_nir/pbrt.exe"))
 CAMS = {  # name: (eye, target, fov)
     "overhead_3m": ((1.5, 1.5, 3.0), (1.5, 1.5, 0.0), 40),
     "oblique_1p5m": ((1.5, -1.2, 1.5), (1.5, 1.8, 0.0), 45),
