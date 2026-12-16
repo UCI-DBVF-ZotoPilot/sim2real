@@ -19,7 +19,7 @@ Every command runs in PowerShell **from `%TEMP%`, not from `sim2real\`**. From `
 `-m calibkit` picks up the outer `calibkit\` folder and fails. Start each session with:
 
 ```powershell
-$py = "%USERPROFILE%\projects\dbvf_studies\sim2real\.venv\Scripts\python.exe"; $T = "%USERPROFILE%\projects\dbvf_studies\sim2real\assets\targets"; cd $env:TEMP
+$py = "$env:USERPROFILE\projects\dbvf_studies\sim2real\.venv\Scripts\python.exe"; $T = "$env:USERPROFILE\projects\dbvf_studies\sim2real\assets\targets"; cd $env:TEMP
 ```
 
 Suggested order: P (print) → X1 → I (intrinsics) → E1/E2 (edges, indoors) → X3/X4 → R1/R2
@@ -103,8 +103,8 @@ still, and solves at the end.
 
 **I4. Cross-check against the Dec 6 iPad calibration** (independent target):
 ```powershell
-& $py -m calibkit check "$env:TEMP\sim2real\captures\20261216\calib_paper\calibration\intrinsics.json" --against "%USERPROFILE%\projects\dbvf_studies\sim2real\assets\camera\calibration\combined\intrinsics.json"
-& $py -m calibkit check "%USERPROFILE%\projects\dbvf_studies\sim2real\assets\camera\calibration\combined\intrinsics.json" --frames "$env:TEMP\sim2real\captures\20261216\calib_paper"
+& $py -m calibkit check "$env:TEMP\sim2real\captures\20261216\calib_paper\calibration\intrinsics.json" --against "$env:USERPROFILE\projects\dbvf_studies\sim2real\assets\camera\calibration\combined\intrinsics.json"
+& $py -m calibkit check "$env:USERPROFILE\projects\dbvf_studies\sim2real\assets\camera\calibration\combined\intrinsics.json" --frames "$env:TEMP\sim2real\captures\20261216\calib_paper"
 ```
 - Good: fx and fy within ~1 px of 914.7 / 914.5, and cx, cy within ~2 px of (654.9, 408.2). The
   difference map stays under the budget. Bigger differences mean either the focus moved since
