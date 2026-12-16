@@ -34,14 +34,51 @@ edit the engine to fit them.**
 
 ## 2. Setup checklist
 
-1. **MATLAB R2026b** with [ISETCam](https://github.com/ISET/isetcam) and [ISET3d](https://github.com/ISET/iset3d)
-   on the path, installed their usual way. Use them unmodified.
-2. **Python 3.14**:
+Do the steps in order. Each one ends in a check, so a problem shows up where it starts. Steps 1–2
+are the core setup for a machine with no MATLAB yet.
+
+1. **MATLAB R2026b** (the reference machine runs R2026b Update 3, 26.2.0.3476561).
+   - **License and sign-in:** use the teammate's own MathWorks account, e.g. the UCI campus license. The
+     person signs in themselves; Claude never handles the password.
+   - **Installer:** the MathWorks installer for R2026b, from mathworks.com/downloads.
+   - **Products to tick:**
+
+     | product | why |
+     |---|---|
+     | MATLAB | required |
+     | Image Processing Toolbox | required (ISETCam, sensor and warp stages) |
+     | Signal Processing Toolbox | required (ISETCam) |
+     | Statistics and Machine Learning Toolbox | required (ISETCam) |
+     | Computer Vision Toolbox | required (distortion, calibration code) |
+     | Navigation Toolbox, UAV Toolbox, ROS Toolbox | flagged by MATLAB's dependency scan of the render path (ISET3d), and installed on the reference machine. Not proven necessary, because the scan over-reports: it also flags Robotics System Toolbox, which the reference machine renders fine without. Tick them to match the reference unless disk or licence is an issue. |
+
+     Nothing else is needed: no Simulink, Parallel Computing or Copilot.
+   - **Check:** start MATLAB and run `ver`. The products above must be listed.
+2. **ISETCam and ISET3d**, cloned from GitHub at the same commits as the reference machine. Use them
+   unmodified: never edit these repos.
+   ```powershell
+   git clone https://github.com/ISET/isetcam.git;  git -C isetcam switch -c s2r 111564fa
+   git clone https://github.com/ISET/iset3d.git;   git -C iset3d  switch -c s2r b26f005
+   ```
+   Put both on the MATLAB path at every start. Create `startup.m` in the folder that MATLAB's
+   `userpath` prints (usually `Documents\MATLAB`), and adjust the two paths:
+   ```matlab
+   % startup.m - adds ISETCam and ISET3d to the path (skipping .git folders)
+   for root = {'C:\path\to\isetcam', 'C:\path\to\iset3d'}
+       p = strsplit(genpath(root{1}), pathsep);
+       p = p(~contains(p, [filesep '.git']) & ~cellfun(@isempty, p));
+       addpath(strjoin(p, pathsep));
+   end
+   clear p root
+   ```
+   - Docker is **not** needed: renders use the local `pbrt.exe` from step 4.
+   - **Check:** restart MATLAB. `which ieInitSession` and `which piRead` must both resolve.
+3. **Python 3.14** (the reference machine runs 3.14.7). MATLAB finds the venv inside `sim2real`.
    ```powershell
    py -m venv sim2real\.venv
    sim2real\.venv\Scripts\python -m pip install -e sim2real[mesh]
    ```
-3. **pbrt-v4, our NIR build.** The camera has no IR-cut filter, so the scene is 61 bands over 395–1005 nm.
+4. **pbrt-v4, our NIR build.** The camera has no IR-cut filter, so the scene is 61 bands over 395–1005 nm.
    - Build steps: [`../renderer/pbrt-win/README.md`](../renderer/pbrt-win/README.md). Clone the ISET fork at
      db02147, `git am` the 8 patches, then run `build_win_gpu_cu129_nir.cmd build_nir_k16 16`.
    - Toolchain: CUDA 12.9, OptiX SDK 8.0, VS 2022 (MSVC v143), an NVIDIA GPU, and a driver ≥ 576.02.
@@ -49,14 +86,16 @@ edit the engine to fit them.**
      **before** building, and do a small render before any sweep.
    - No suitable NVIDIA GPU: renders still work on the CPU, either with the same build and
      `PBRT_DEVICE=cpu`, or through ISET's Docker path, but slowly. Use option A first, and keep spp low.
-4. **Machine config:** copy `config/sim2real.local.example.json` to `config/sim2real.local.json` and
+5. **Machine config:** copy `config/sim2real.local.example.json` to `config/sim2real.local.json` and
    point it at the built `pbrt.exe`, with `"bands": 61`.
-5. **Environment for the K16 build:** these are what the main machine uses.
+6. **Environment for the K16 build:** these are what the main machine uses.
    ```powershell
    $env:PBRT_DEVICE = 'gpu'; $env:PBRT_MAX_SAMPLES = '327680'; $env:S2R_LINT_LAMBDA_PER_RAY = '16'
    ```
-6. **Check the install:** in MATLAB, `cd sim2real; startup_sim2real`. It checks ISETCam, ISET3d, pbrt and
-   Python. Optionally also run `.venv\Scripts\python tests\regression\run.py check`, about 2 min.
+   For interactive renders, set these in a PowerShell window and start `matlab` from that same window, or
+   use `setenv(...)` inside MATLAB before rendering. `run_sweep.ps1` sets them itself.
+7. **Check the install:** in MATLAB, `cd sim2real; startup_sim2real`. It checks ISETCam, ISET3d, pbrt and
+   Python, and prints `ok` for each. Optionally also run `.venv\Scripts\python tests\regression\run.py check`, about 2 min.
 
 ## 3. Safety rules (not optional)
 
