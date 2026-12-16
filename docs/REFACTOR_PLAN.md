@@ -11,16 +11,16 @@ G1-G6 checked after each):
 
 | commit | step |
 |---|---|
-| `f1e5044` S1 | machine settings in `config/` (`s2r.config`) |
-| `d1821b4` S2 | inputs in `assets/` (STEP copied in, meshes, camera measurements, spectra) |
-| `005b366` S3 | generated scenes in `work/scenes`, renders in `work/renders` |
-| `50c9945` S4 | Python code is the `s2r` package (`pip install -e .`) |
-| `3d26993` S5a | MATLAB library in the `+s2r` package |
-| `8810fc3` S5b | studies as name-value functions in `experiments/`; `startup_sim2real` |
-| `5cf8c7e` S6a | one payload model for both scene writers; payload dimensions in `assets/payload/geometry.json` |
-| `aae7580` C4 | ring centre from the group's consistent core (centre error at 2 m 2.63 -> 0.08 px) |
-| `a964d74` | `vision/` (payload_vision, from the OpenCV session) |
-| `74ad697`, `3bdf59e` | render profiling, faster safety gates, GPU budget = VRAM - 3 GiB |
+| `9965cdc` S1 | machine settings in `config/` (`s2r.config`) |
+| `32a3f5c` S2 | inputs in `assets/` (STEP copied in, meshes, camera measurements, spectra) |
+| `f5043a9` S3 | generated scenes in `work/scenes`, renders in `work/renders` |
+| `fabc156` S4 | Python code is the `s2r` package (`pip install -e .`) |
+| `183976c` S5a | MATLAB library in the `+s2r` package |
+| `1c26fc6` S5b | studies as name-value functions in `experiments/`; `startup_sim2real` |
+| `c18a631` S6a | one payload model for both scene writers; payload dimensions in `assets/payload/geometry.json` |
+| `9ff5d58` C4 (was aae7580 before the 2026-12-15 history cleanup) | ring centre from the group's consistent core (centre error at 2 m 2.63 -> 0.08 px) |
+| `40c171a` | `vision/` (payload_vision, from the OpenCV session) |
+| `9dc9ef8`, `9624a13` | render profiling, faster safety gates, GPU budget = VRAM - 3 GiB |
 | (this commit) | team docs: README, `docs/`, camera-calibration and performance pages |
 
 Still open: C1-C3 and C5 (measurement and scoring gaps) and the pbrt overhead options in

@@ -4,11 +4,11 @@ function dncmp(tags)
 % grass/dn_<tag>/2_sensor_dn.png and 3_mjpeg.png, and compare DN against ref (noise floor: ref2).
 % tags: cellstr, first two must be 'ref' and 'ref2'.
 k = fileparts(mfilename('fullpath'));
-pose = jsondecode(fileread('%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json'));
+pose = jsondecode(fileread([getenv('USERPROFILE') '/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json']));
 s2r.isetInit();
 % the engine's unpadded scene (as renderPayloadPoses reads it): twinRender derives the overscan from
 % its fov; the frozen copy in scene/ already carries the overscan film, so only the EXRs come from it
-sceneFile = '%USERPROFILE%/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt';
+sceneFile = [getenv('USERPROFILE') '/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt'];
 dn = cell(size(tags));
 for i = 1:numel(tags)
     thisR = piRead(sceneFile, 'exporter', 'Copy');

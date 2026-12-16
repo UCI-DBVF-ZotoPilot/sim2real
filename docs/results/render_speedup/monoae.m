@@ -1,9 +1,9 @@
 function monoae()
 % Auto-exposure path (exposure_s empty) with mono off and on: solved exposure and DN must agree.
 k = fileparts(mfilename('fullpath'));
-pose = jsondecode(fileread('%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json'));
+pose = jsondecode(fileread([getenv('USERPROFILE') '/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json']));
 s2r.isetInit();
-sceneFile = '%USERPROFILE%/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt';
+sceneFile = [getenv('USERPROFILE') '/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt'];
 e = zeros(1, 2); dn = cell(1, 2);
 for m = 0:1
     thisR = piRead(sceneFile, 'exporter', 'Copy');

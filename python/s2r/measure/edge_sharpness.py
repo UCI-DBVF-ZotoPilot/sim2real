@@ -24,6 +24,7 @@ usage: python -m s2r.measure.edge_sharpness <intrinsics.json> [--out assets/came
 """
 import argparse
 import json
+import os
 from pathlib import Path
 
 import cv2
@@ -46,7 +47,7 @@ D = cv2.aruco.getPredefinedDictionary(getattr(cv2.aruco, b["dictionary"]))
 board = cv2.aruco.CharucoBoard((sx, sy), b["square_mm"], b["marker_mm"], D)
 det = cv2.aruco.CharucoDetector(board)
 S = b["square_mm"]
-roots = {Path(p).name: Path(p) for p in cal["frames"]}
+roots = {Path(p).name: Path(os.path.expandvars(p)) for p in cal["frames"]}   # stored as %USERPROFILE%\...
 
 # perimeter squares and the outer edge of each: (square col, row, edge as two board points, outward normal)
 edges = []

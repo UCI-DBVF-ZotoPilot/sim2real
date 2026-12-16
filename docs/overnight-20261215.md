@@ -14,10 +14,10 @@ The annotated tag `overnight-start-20261215` is local only:
 
 | repo | commit |
 |---|---|
-| sim2real | 62205bc3392418b351b9492dbedeaad582a964e3 |
-| payload_vision | 972a314667dadd2937f52830be54ebf618ff5030 |
-| tracking_tests | 50eb6c75cc9f360f3604d6122478b463931eaadb (this commit holds leftover trajectory CSVs) |
-| pbrt-v4-cu129 | 367b3d9b4532726c273a95c7f6adae0f921518d0 |
+| sim2real | ab9e40d523bc7fd02bb711f193a42d896996d490 |
+| payload_vision | 1b4dca3c9f88ff893ddef004312c33c4d9dbfbf0 |
+| tracking_tests | b5b5b518cea69edc924f589b24e59ce75bead061 (this commit holds leftover trajectory CSVs) |
+| pbrt-v4-cu129 | a195226537d6b0db5bc7f5ac10a86f1de996d13b |
 | ProtoCam | e2732db8851ea1940b05e08a08dfe45b7e28c59d |
 
 To roll back one repo:
@@ -46,9 +46,9 @@ Commits (local, nothing pushed):
 
 | repo | commit | what |
 |---|---|---|
-| payload_vision | 64684d4, b40f516, 2aece37 | ring labelling: ≥ 3 sizes without a prior; anchor fallback (frame 599); drop an edge merged with the code band (2.5-3 m). 43 tests pass |
-| sim2real | c04024f | lint: opt-in K16 memory model (`S2R_LINT_LAMBDA_PER_RAY=16`, default off); renderLocal refuses it for a non-K16 exe. G1-G6 OK before and after |
-| tracking_tests | edb9901 | validation_07: scripts, data, report, trust_v2 |
+| payload_vision | 5ff8c2c, d56f114, 2f4567a | ring labelling: ≥ 3 sizes without a prior; anchor fallback (frame 599); drop an edge merged with the code band (2.5-3 m). 43 tests pass |
+| sim2real | 1be2301 | lint: opt-in K16 memory model (`S2R_LINT_LAMBDA_PER_RAY=16`, default off); renderLocal refuses it for a non-K16 exe. G1-G6 OK before and after |
+| tracking_tests | 168233d | validation_07: scripts, data, report, trust_v2 |
 
 Results:
 * **Accuracy:** with sensor noise held fixed, today's render (K16, 128 spp) moves the detected centre by 0.000 px on
@@ -70,7 +70,7 @@ A 601-frame sequence takes ≈ 3.6 h. Run nothing that allocates > 0.5 GiB besid
 1344x840 film: one pass needs only 7.1 GiB and is not faster.
 
 Housekeeping: the original-code worktree `sim2real_orig_e76f256` was removed (only ignored copies were in it). To
-recreate it: `git -C sim2real worktree add ../sim2real_orig_e76f256 e76f256`, then copy `config/sim2real.local.json`
+recreate it: `git -C sim2real worktree add ../sim2real_orig_e76f256 5f185b2` (e76f256 before the 2026-12-15 history cleanup; the folder keeps the old name), then copy `config/sim2real.local.json`
 (only the build_nir_s2r exe and the venv python), `work/scenes/paint_base` and `work/scenes/paint_base_whiteref`, and
 create `work/renders`. No GPU job is left running. The rollback tags are untouched.
 Open: the default lint under-estimates the 61-wavelength build (4.76 GiB est. vs 6.02 measured); pixel-level Monte
@@ -85,9 +85,9 @@ Commits (local):
 
 | repo | commit | what |
 |---|---|---|
-| tracking_tests | 55ca7ef | `flight_noise.py` profile `mounted_realistic`, `make_trajectory.py descent_mounted` / `--profile`, `noise_sources.md` (new sources + parameter tables) |
-| tracking_tests | 67d1f2b | `descent_mounted_light_s1` and `descent_mounted_moderate_s1` (+ `_estimate.csv`, `_meta.json`) |
-| tracking_tests | 808d74b | `results/flight_noise_mounted/`: video statistics, 06-vs-new comparison, checks, plots, scripts, render plan, report |
+| tracking_tests | 8c31828 | `flight_noise.py` profile `mounted_realistic`, `make_trajectory.py descent_mounted` / `--profile`, `noise_sources.md` (new sources + parameter tables) |
+| tracking_tests | 2d3b453 | `descent_mounted_light_s1` and `descent_mounted_moderate_s1` (+ `_estimate.csv`, `_meta.json`) |
+| tracking_tests | 7c1ac78 | `results/flight_noise_mounted/`: video statistics, 06-vs-new comparison, checks, plots, scripts, render plan, report |
 | sim2real | (this block) | overnight log |
 
 **Video.** youtube-dl failed on YouTube ("The page needs to be reloaded"). yt-dlp 2026.12.12 fetched the 720p
@@ -165,7 +165,7 @@ the render runs at ~3.5 GiB.
 - System log since boot: 0 nvlddmkm / WHEA / Kernel-Power 41 events, before and after.
 - No GPU job is left running.
 
-**Tracking:** payload_vision 2aece37, on the CPU.
+**Tracking:** payload_vision 2f4567a, on the CPU.
 - Found on 601/601 frames: no lock loss, no lost frames, no false locks.
 - ID 7 accepted on all 601 frames, with 0 wrong.
 
@@ -183,7 +183,7 @@ the plain centre at every height, so labelling needs `gravity_cam` under tilt.
 
 **Files:**
 - Report: `tracking_tests/frame_following/results/flight_noise_mounted/render_result.md`
-  (tracking_tests 54c1b5f).
+  (tracking_tests daa18df).
 - Videos, not committed:
   - `results/flight_noise_mounted/video/mounted_descent_raw_realtime.mp4` (100 fps);
   - `results/flight_noise_mounted/video/mounted_descent_annotated_labelled.mp4` (30 fps);

@@ -1,4 +1,5 @@
 """Detector on the camera-stage frames of each build (grass/dn_<tag>/3_mjpeg.png) vs truth for f0009."""
+import os
 import json
 import math
 import sys
@@ -6,12 +7,12 @@ from pathlib import Path
 
 import cv2
 
-sys.path.insert(0, r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following")
+sys.path.insert(0, os.path.expandvars(r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following"))
 from truth import from_pose_json  # noqa: E402
 from payload_vision import decode_id, detect  # noqa: E402
 
 k = Path(sys.argv[1])
-pose = json.loads(Path(r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json").read_text())
+pose = json.loads(Path(os.path.expandvars(r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json")).read_text())
 c_true, _ = from_pose_json(pose)
 print(f"truth centre {c_true[0]:.2f}, {c_true[1]:.2f}")
 for tag in sys.argv[2:]:

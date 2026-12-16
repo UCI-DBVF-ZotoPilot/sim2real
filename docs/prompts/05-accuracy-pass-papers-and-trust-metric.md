@@ -47,7 +47,7 @@ Truth is `tracking_tests/frame_following/truth.py`. It is the ring centre projec
 
 The tracker is run by `tracking_tests/frame_following/run_tracking.py <sequence> --out <dir>`, about 2 min for 601 frames. It compares `tracker`, `tracker_cv` and `per_frame`.
 
-Current result on `descent100_full`, from the 2026-12-14 fixes in payload_vision 614edcf:
+Current result on `descent100_full`, from the 2026-12-14 fixes in payload_vision 6960e90:
 - tracker = per-frame;
 - centre error median 0.25 px, max 0.56 px;
 - ID 7 on every frame.

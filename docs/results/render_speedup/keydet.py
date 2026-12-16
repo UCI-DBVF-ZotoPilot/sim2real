@@ -2,6 +2,7 @@
 
     python keydet.py <test render dir> <keycmp out dir>
 """
+import os
 import json
 import math
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import cv2
 
-sys.path.insert(0, r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following")
+sys.path.insert(0, os.path.expandvars(r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following"))
 from truth import from_pose_json  # noqa: E402
 from payload_vision import decode_id, detect  # noqa: E402
 

@@ -9,6 +9,7 @@ B (pixels within noise): after the camera's 0.6 px blur, warp-vs-ref1 rms <= 1.2
   in the whole frame, the payload disc and the payload's silhouette band.
 """
 from __future__ import annotations
+import os
 
 import argparse
 import csv
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import cv2
 
-sys.path.insert(0, r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following")
+sys.path.insert(0, os.path.expandvars(r"%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following"))
 from truth import from_pose_json  # noqa: E402
 from payload_vision import decode_id, detect  # noqa: E402
 

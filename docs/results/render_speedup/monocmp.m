@@ -3,9 +3,9 @@ function monocmp(tags)
 % scale and noise seed): time per path and the DN difference (mean, rms, max), plus the noise-free
 % difference (sensor noise off is not exposed by twinRender, so compare against the ref/ref2 floor).
 k = fileparts(mfilename('fullpath'));
-pose = jsondecode(fileread('%USERPROFILE%/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json'));
+pose = jsondecode(fileread([getenv('USERPROFILE') '/projects/dbvf_studies/tracking_tests/frame_following/renders/descent_A7/f0009/pose.json']));
 s2r.isetInit();
-sceneFile = '%USERPROFILE%/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt';
+sceneFile = [getenv('USERPROFILE') '/projects/dbvf_studies/sim2real/work/scenes/payload_grass/payload_grass.pbrt'];
 fprintf('\n%-6s %8s %8s %10s %10s %8s\n', 'tag', 't61 s', 'tmono s', 'mean diff', 'rms diff', 'max');
 for i = 1:numel(tags)
     dn = cell(1, 2); tt = zeros(1, 2);

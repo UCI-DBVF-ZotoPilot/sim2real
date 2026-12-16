@@ -49,11 +49,11 @@ the git history and `docs/speedup-plan.md` for the starting point. It ran at ~57
 - `PBRT_MAX_SAMPLES`;
 - the GPU device rule;
 - the band-wise EXR reader;
-- the optics magnification fix (62205bc).
+- the optics magnification fix (ab9e40d).
 
 **Current state:**
 - ~20 s/frame;
-- the tracker uses gradient refit plus tilt-aware ring labelling (payload_vision 972a314);
+- the tracker uses gradient refit plus tilt-aware ring labelling (payload_vision 1b4dca3);
 - labelling is off by default; `gravity_cam` is optional;
 - the trust score was 0.655 (`tracking_tests/frame_following/results/accuracy_pass_2/`);
 - the 6.5 mm "height offset" turned out to be a 0.3 % optics magnification, now fixed.
