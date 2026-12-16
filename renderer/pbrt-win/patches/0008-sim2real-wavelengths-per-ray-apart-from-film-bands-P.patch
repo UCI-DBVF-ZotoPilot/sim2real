@@ -1,4 +1,4 @@
-From 367b3d9b4532726c273a95c7f6adae0f921518d0 Mon Sep 17 00:00:00 2001
+From a195226537d6b0db5bc7f5ac10a86f1de996d13b Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 21:35:28 -0800
 Subject: [PATCH 08/10] sim2real: wavelengths per ray apart from film bands
@@ -26,7 +26,7 @@ Build: sim2real/build_win_gpu_cu129_nir.cmd <folder> <K>.
  7 files changed, 53 insertions(+), 21 deletions(-)
 
 diff --git a/sim2real/build_win_gpu_cu129_nir.cmd b/sim2real/build_win_gpu_cu129_nir.cmd
-index d5013b7..05f1e74 100644
+index b51227b..4daecc1 100644
 --- a/sim2real/build_win_gpu_cu129_nir.cmd
 +++ b/sim2real/build_win_gpu_cu129_nir.cmd
 @@ -4,12 +4,18 @@ rem ISET's GPU recipe (iset3d/docker/build/gpu/Dockerfile_gpu) on native Windows

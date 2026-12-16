@@ -1,4 +1,4 @@
-From eed86232c3eefcf90c342441ce39a3a2f8f90efd Mon Sep 17 00:00:00 2001
+From 50f7d4306a2685b184611c7117255b6ac7e4f8b4 Mon Sep 17 00:00:00 2001
 From: k-badz <101342783+k-badz@users.noreply.github.com>
 Date: Sun, 7 Jun 2026 23:09:36 +0200
 Subject: [PATCH 01/10] Work around recent-MSVC device miscompile causing black

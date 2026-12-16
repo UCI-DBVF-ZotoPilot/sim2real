@@ -1,4 +1,4 @@
-From 3f810d5a261ca40a5f8d6706941e11658ec39b83 Mon Sep 17 00:00:00 2001
+From 2038b7aa18c1bbbfaef2f492a7f91149c0510d53 Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 20:13:58 -0800
 Subject: [PATCH 10/10] sim2real: null-terminate the embedded OptiX PTX (bin2c

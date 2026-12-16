@@ -20,7 +20,7 @@ git clone https://github.com/scienstanford/pbrt-v4.git --recursive
 cd pbrt-v4
 git switch -c sim2real db02147
 git am <path to sim2real>\renderer\pbrt-win\patches\*.patch
-git rev-parse HEAD^{tree}     # must print 30c879afed8bd8fe2c0798c6629895dfd5452730
+git rev-parse HEAD^{tree}     # must print 6a0d5da96061546ecf203517d6ab2ed6218148b2
 sim2real\build_win_gpu_cu129_nir.cmd build_nir_k16 16   # production: 61-band film, 16 wavelengths per ray
 sim2real\build_win_gpu_cu129_nir.cmd                    # -> build_nir\pbrt.exe (61 per ray, the original)
 ```

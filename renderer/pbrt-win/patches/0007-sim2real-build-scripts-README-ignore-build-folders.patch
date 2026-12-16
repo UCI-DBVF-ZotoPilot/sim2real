@@ -1,4 +1,4 @@
-From 9f21d7bd3b25241d7f5c27b018c9f8e244cb17b1 Mon Sep 17 00:00:00 2001
+From 9c41da2337723ed36f15f8410274618e342f3027 Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 03:25:45 -0800
 Subject: [PATCH 07/10] sim2real: build scripts, README, ignore build folders
@@ -33,7 +33,7 @@ index 97d839a..c3483ef 100644
 +build*_log.txt
 diff --git a/sim2real/build_win_gpu_cu129.cmd b/sim2real/build_win_gpu_cu129.cmd
 new file mode 100644
-index 0000000..bad83df
+index 0000000..d3f50e8
 --- /dev/null
 +++ b/sim2real/build_win_gpu_cu129.cmd
 @@ -0,0 +1,27 @@
@@ -66,7 +66,7 @@ index 0000000..bad83df
 +"%CM%\Ninja\ninja.exe" -C "%SRC%\%OUT%" -j 8 pbrt_exe
 diff --git a/sim2real/build_win_gpu_cu129_nir.cmd b/sim2real/build_win_gpu_cu129_nir.cmd
 new file mode 100644
-index 0000000..d5013b7
+index 0000000..b51227b
 --- /dev/null
 +++ b/sim2real/build_win_gpu_cu129_nir.cmd
 @@ -0,0 +1,28 @@

@@ -14,7 +14,7 @@ All three are private in the UCI-DBVF-ZotoPilot GitHub org (remote `dbvf`). Hist
 2026-12-15: no-reply author email, and the 2026-12-06 calibration captures were removed. The pbrt tree
 stays local; its source is `renderer/pbrt-win/patches/`.
 
-**Renderer.** `build_nir_k16/pbrt.exe`: ISET pbrt-v4 db02147 + 10 patches (tree 30c879a).
+**Renderer.** `build_nir_k16/pbrt.exe`: ISET pbrt-v4 db02147 + 10 patches (tree 6a0d5da).
 - **Spectral sampling:** 61 film bands at 395–1005 nm; each ray carries 16 wavelengths (patch 0008).
 - **Verified 2026-12-15:** a fresh build from the patches is bit-identical to the production build. The
   production build was rebuilt with patch 0010, the null-terminated OptiX PTX fix.

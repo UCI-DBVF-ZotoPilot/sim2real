@@ -1,4 +1,4 @@
-From 975648141062a7b0f328a4f0b4912206fcbc45b8 Mon Sep 17 00:00:00 2001
+From a91037b242024b6c01de9e376af34253d0f9b2cb Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 03:22:59 -0800
 Subject: [PATCH 03/10] sim2real: any spectral band count in the g-buffer film;
