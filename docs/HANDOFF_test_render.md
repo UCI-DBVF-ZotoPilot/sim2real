@@ -82,8 +82,9 @@ are the core setup for a machine with no MATLAB yet.
    - **Follow [`../renderer/SETUP_WINDOWS_GPU.md`](../renderer/SETUP_WINDOWS_GPU.md) step by step.** It
      covers the NVIDIA driver and Windows GPU settings (leave TDR and scheduling at their defaults; put
      the monitor on the integrated GPU if possible), CUDA 12.9.0, OptiX SDK 8.0.0, the MSVC 14.44 toolset,
-     GSL 2.8 through vcpkg, then cloning ISET's pbrt at db02147, `git am` of all **9** patches (the
-     tree-hash check proves the source is identical), and `build_win_gpu_cu129_nir.cmd build_nir_k16 16`.
+     GSL 2.8 through vcpkg, then cloning ISET's pbrt at db02147, `git am` of all **10** patches (the
+     tree-hash check proves the source is identical; a fresh build was verified bit-identical to the
+     reference renderer), then the 1-minute `tests/renderer_check` before any sweep, and `build_win_gpu_cu129_nir.cmd build_nir_k16 16`.
    - RTX 5090: same architecture (sm_120) as the reference RTX 5080, so the build flags are unchanged.
      Still check the driver against [`../renderer/COMPATIBILITY.md`](../renderer/COMPATIBILITY.md), and do
      a small render before any sweep.

@@ -1,7 +1,7 @@
 From 367b3d9b4532726c273a95c7f6adae0f921518d0 Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 21:35:28 -0800
-Subject: [PATCH 8/9] sim2real: wavelengths per ray apart from film bands
+Subject: [PATCH 08/10] sim2real: wavelengths per ray apart from film bands
  (PBRT_S2R_LAMBDA_PER_RAY)
 
 Rays carried one jittered wavelength per 10 nm band (61); the per-ray spectral state dominates the

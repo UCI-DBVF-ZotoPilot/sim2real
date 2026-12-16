@@ -40,6 +40,12 @@ machine; re-check after any driver, toolkit or OS update.
   `build_nir` within the run-to-run noise on the payload scene (GPU and CPU) and on a grass pose,
   with no faults (`docs/performance.md`).
 
+- 2026-12-15: a fresh K16 build from the exported patches crashed at startup (`Invalid PTX input`, OptiX
+  7200, pbrt exited cleanly, no driver event). Cause: the embedded PTX wasn't null-terminated and was read with
+  `strlen`. Fixed by patch 0010 (`bin2c --padd 0`). The fixed build matched the production renderer bit for bit.
+  The production `build_nir_k16` still lacks 0010 and works only because a zero byte happens to follow the
+  array; rebuild it before relying on it after any toolchain change.
+
 **Open risk and decision:** OptiX 8.0 on Blackwell is undocumented but field-proven for our feature
 set. Moving to OptiX 9.x would make every pair documented, but needs pbrt-side changes
 (`optixTrace` restrictions in callables) and its own small-first validation. Revisit this if any

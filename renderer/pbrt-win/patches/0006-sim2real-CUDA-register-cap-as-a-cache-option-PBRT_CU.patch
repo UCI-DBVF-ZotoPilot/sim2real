@@ -1,7 +1,7 @@
 From 77d21e6ce7c0b37dc46bc72f31a51159eacaecca Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 03:24:41 -0800
-Subject: [PATCH 6/9] sim2real: CUDA register cap as a cache option
+Subject: [PATCH 06/10] sim2real: CUDA register cap as a cache option
  (PBRT_CUDA_MAXRREGCOUNT)
 
 Default 128, as upstream. The 61-band kernels carry 244-byte spectra and spill to local

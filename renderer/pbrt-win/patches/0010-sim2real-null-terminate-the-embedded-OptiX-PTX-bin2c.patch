@@ -1,0 +1,32 @@
+From 3f810d5a261ca40a5f8d6706941e11658ec39b83 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 20:13:58 -0800
+Subject: [PATCH 10/10] sim2real: null-terminate the embedded OptiX PTX (bin2c
+ --padd 0)
+
+aggregate.cpp passes PBRT_EMBEDDED_PTX to optixModuleCreate with strlen(), but bin2c wrote the array
+without a terminating 0, so strlen read past it into whatever the linker placed next. The reference
+build (build_nir_k16) worked by luck; a rebuild in a folder with a longer name (PTX 14 bytes longer)
+failed at startup with 'Invalid PTX input' (OptiX 7200), 2026-12-15. Upstream mmp/master (2026-11-15)
+has the same wrapper. The PTX itself is unchanged.
+---
+ cmake/bin2c_wrapper.cmake | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/cmake/bin2c_wrapper.cmake b/cmake/bin2c_wrapper.cmake
+index a00d7bb..80f09b6 100644
+--- a/cmake/bin2c_wrapper.cmake
++++ b/cmake/bin2c_wrapper.cmake
+@@ -33,7 +33,8 @@ foreach(obj ${OBJECTS})
+   get_filename_component(obj_dir ${obj} DIRECTORY)
+ 
+   if(obj_ext MATCHES ".ptx")
+-    set(args --name ${VAR_NAME} ${obj})
++    # sim2real: --padd 0 null-terminates the array; the loader reads it with strlen()
++    set(args --padd 0 --name ${VAR_NAME} ${obj})
+     execute_process(COMMAND "${BIN_TO_C_COMMAND}" ${args}
+                     WORKING_DIRECTORY ${obj_dir}
+                     RESULT_VARIABLE result
+-- 
+2.56.0.windows.4
+

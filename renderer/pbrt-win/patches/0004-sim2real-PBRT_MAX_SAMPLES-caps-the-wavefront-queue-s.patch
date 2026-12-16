@@ -1,7 +1,8 @@
 From 2049e42d194d96ba191a0b5e7a7f338846bcc9f7 Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 03:23:42 -0800
-Subject: [PATCH 4/9] sim2real: PBRT_MAX_SAMPLES caps the wavefront queue size
+Subject: [PATCH 04/10] sim2real: PBRT_MAX_SAMPLES caps the wavefront queue
+ size
 
 Queue memory grows with the number of spectral samples; at pbrt's default of 1M samples
 the 61-band build needs ~14 GB of GPU memory. src/pbrt/sim2real/queue_cap.cpp reads

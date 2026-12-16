@@ -2,8 +2,13 @@
 
 Everything needed to rebuild our pbrt-v4 NIR renderer and run it safely, from a bare Windows 11 machine
 with an NVIDIA GPU. The reference is the DBVF laptop, captured on 2026-12-15. The source is fully in this
-repo: [`pbrt-win/patches/`](pbrt-win/patches/) holds 9 patches on ISET's fork at db02147. Applied in order,
-they reproduce the laptop's pbrt source tree exactly (git tree `327da3d`, checked 2026-12-15).
+repo: [`pbrt-win/patches/`](pbrt-win/patches/) holds 10 patches on ISET's fork at db02147. Applied in order,
+they give git tree `30c879a`, the laptop's pbrt source (checked 2026-12-15).
+
+**Verified 2026-12-15:** a fresh build from these patches rendered the test frame with 61-band radiance
+bit-identical to the laptop's production `build_nir_k16` (all 68,866,560 values), and every camera image
+pixel-identical. Patch 0010 fixes a latent upstream bug found in that test: the embedded OptiX code
+wasn't null-terminated, so a rebuild could fail at startup with `Invalid PTX input` (OptiX 7200).
 
 The rules that apply throughout ([`COMPATIBILITY.md`](COMPATIBILITY.md)):
 - check every version pair against official sources first;
@@ -59,7 +64,7 @@ The rules that apply throughout ([`COMPATIBILITY.md`](COMPATIBILITY.md)):
    git submodule update --init --recursive
    git -c user.name="you" -c user.email="you@example.com" am <path>\sim2real\renderer\pbrt-win\patches\*.patch
    ```
-   - **Check:** `git rev-parse HEAD^{tree}` prints `327da3ded2752949e123fecee454769b0113e104`. That
+   - **Check:** `git rev-parse HEAD^{tree}` prints `30c879afed8bd8fe2c0798c6629895dfd5452730`. That
      proves the source is identical to the reference.
    - Never push this tree anywhere: it's a fork of a third-party repo.
 7. **Build** (about 3 min on the reference). Set only the paths that differ from the reference:
@@ -81,7 +86,16 @@ The rules that apply throughout ([`COMPATIBILITY.md`](COMPATIBILITY.md)):
 
    The VRAM budget is the card's VRAM − 3 GiB, read from `nvidia-smi`, so a 32 GB card gets 29 GiB
    automatically. Keep `PBRT_MAX_SAMPLES=327680` until a small test shows a bigger queue helps on that GPU.
-10. **First renders:** [`../docs/HANDOFF_test_render.md`](../docs/HANDOFF_test_render.md) section 4,
+10. **Renderer check** (about 1 min). In MATLAB, after `startup_sim2real`:
+    `addpath('tests/renderer_check'); check_renderer`. It renders one fixed frame and compares it with the
+    laptop's reference.
+    - **IDENTICAL**: bit-exact.
+    - **CLOSE**: same physics, different noise pattern. This is fine for sweeps; note it in reports.
+    - **DIFFERENT**: stop.
+
+    Even on the reference laptop, the same build sometimes draws a different noise pattern for the frame:
+    about 1% per pixel, with brightness unchanged. Seen 2026-12-15, cause not yet known.
+11. **First renders:** [`../docs/HANDOFF_test_render.md`](../docs/HANDOFF_test_render.md) section 4,
     option A, then one frame of option C. Read the `[render]` log line: `--gpu`, and `status 0`.
 
 ## If something goes wrong

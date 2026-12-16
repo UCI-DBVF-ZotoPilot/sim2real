@@ -1,7 +1,7 @@
 From a2c8492fb8dcaaf1377fcdd694cbac401cd52422 Mon Sep 17 00:00:00 2001
 From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 20:06:06 -0800
-Subject: [PATCH 9/9] sim2real: build script takes machine paths from
+Subject: [PATCH 09/10] sim2real: build script takes machine paths from
  S2R_VS/S2R_CUDA/S2R_OPTIX/S2R_GSL/S2R_SM
 
 Defaults stay the reference laptop's, so its builds are unchanged; another machine sets the variables
