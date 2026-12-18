@@ -93,6 +93,9 @@ is safe to re-run.
      and installs to the default folder.
    - **MATLAB R2026b activation:** the script installs MATLAB and the toolboxes with MathWorks' `mpm`.
      The user then starts MATLAB once and signs in with their own licence (e.g. UCI campus).
+   - **Java for MATLAB:** R2026b no longer ships Java, and `s2r.renderLocal` needs it. The script
+     installs the "MATLAB Support for OpenJDK" add-on with `mpm`. If MATLAB was installed another way,
+     the verify stage asks the user to install it from Home > Add-Ons.
    - **Monitor:** plug it into the motherboard if the CPU has integrated graphics. Leave TDR and GPU
      scheduling at their Windows defaults.
 4. **What the script installs**, all pinned to the reference:
@@ -105,7 +108,11 @@ is safe to re-run.
    - pbrt-v4 at `db02147` plus our patches. It checks the source tree equals `6a0d5da` before building
      `build_nir_k16`;
    - MATLAB `startup.m`, the Python venv (`payload_vision`, `opencv-python==5.1.0.95`) and
-     `config\sim2real.local.json`.
+     `config\sim2real.local.json`;
+   - the grass course scene `work\scenes\paint_base` (checked against the frozen regression copy).
+
+   `startup_sim2real` also creates ISET3d's `ISETDocker` remoteHost preference, empty (local
+   rendering), when it is missing: without it ISET3d's `piWrite` fails on a fresh MATLAB.
 
    Downloaded installers are checked for a valid NVIDIA or MathWorks signature. The log goes to
    `%USERPROFILE%\projects\_setup\`. The pbrt build writes its own log there too. **When something fails, read the log, fix the cause and re-run.
@@ -126,8 +133,11 @@ is safe to re-run.
   the build from that clone succeeded.
 - The MATLAB installer download and its signature check.
 
-The installers themselves (Git, Python, Visual Studio, CUDA, MATLAB) run for the first time on the
-desktop, so watch that first run closely and report anything that needed fixing.
+**First run on the desktop (2026-12-17, RTX 5090, Windows 11 Home):** the installers worked. These
+gaps were found and are now handled by the script or by `startup_sim2real`: the Python check crashed
+when the `py` launcher existed without any Python; MATLAB R2026b had no Java; the `ISETDocker`
+preference was missing; `work\scenes\paint_base` and `work\renders` did not exist. The renderer check
+said CLOSE (largest per-band mean difference 0.035%), and regression with `--matlab` passed.
 
 ## After setup, in order
 

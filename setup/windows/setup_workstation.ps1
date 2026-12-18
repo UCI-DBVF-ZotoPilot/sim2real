@@ -60,7 +60,9 @@ $PIN = @{
     MpmUrl       = 'https://www.mathworks.com/mpm/win64/mpm'
     MatlabProducts = @('MATLAB', 'Image_Processing_Toolbox', 'Signal_Processing_Toolbox',
         'Statistics_and_Machine_Learning_Toolbox', 'Computer_Vision_Toolbox',
-        'Navigation_Toolbox', 'UAV_Toolbox', 'ROS_Toolbox')
+        'Navigation_Toolbox', 'UAV_Toolbox', 'ROS_Toolbox',
+        # R2026b no longer ships Java; s2r.renderLocal needs it (id from MathWorks' mpm-input-r2026b.txt)
+        'MATLAB_Support_for_OpenJDK')
     OpenCV       = 'opencv-python==5.1.0.95'
     NoReply      = '46701665+sam6fa50@users.noreply.github.com'
 }
@@ -132,6 +134,15 @@ function Find-VS {
     return $null
 }
 function Get-GitTree([string]$dir) { (& git -C $dir rev-parse 'HEAD^{tree}' 2>$null) }
+function Test-Python314 {
+    # The py launcher can exist without any Python ("No installed Python found!" on stderr). Under
+    # Windows PowerShell 5.1 with $ErrorActionPreference = 'Stop', a native command's stderr is a
+    # terminating error even with 2>$null, so ask with errors downgraded and treat failure as "no".
+    if (-not (Get-Command py -ErrorAction SilentlyContinue)) { return $false }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $v = (& py -3.14 --version 2>$null) | Out-String } catch { $v = '' } finally { $ErrorActionPreference = $eap }
+    $v -match '3\.14'
+}
 
 # ---- stages: each is @{Name; Test = {done?}; Run = {install}} --------------------------------------
 $stages = [ordered]@{}
@@ -166,15 +177,14 @@ $stages['disk'] = @{
 $stages['git-gh-python'] = @{
     Test = {
         Update-Path
-        $py = $false
-        if (Get-Command py -ErrorAction SilentlyContinue) { $py = ((& py -3.14 --version 2>$null) -match '3\.14') }
+        $py = Test-Python314
         [bool](Get-Command git -ErrorAction SilentlyContinue) -and [bool](Get-Command gh -ErrorAction SilentlyContinue) -and $py
     }
     Run = {
         $common = @('--exact', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Invoke-Native 'winget' (@('install', '--id', 'Git.Git') + $common) }
         if (-not (Get-Command gh -ErrorAction SilentlyContinue))  { Invoke-Native 'winget' (@('install', '--id', 'GitHub.cli') + $common) }
-        $py = (Get-Command py -ErrorAction SilentlyContinue) -and ((& py -3.14 --version 2>$null) -match '3\.14')
+        $py = Test-Python314
         if (-not $py) { Invoke-Native 'winget' (@('install', '--id', $PIN.PythonWinget, '--version', $PIN.PythonVersion, '--scope', 'machine') + $common) }
         Update-Path
     }
@@ -355,6 +365,21 @@ $stages['config'] = @{
         Write-Ok "config points at $exe"
     }
 }
+$stages['field-scene'] = @{
+    # The grass course (work\scenes\paint_base) that tests\renderer_check and the sweeps render into.
+    # work\ is not versioned, so a fresh clone has none. s2r.scene.field is deterministic (regression
+    # G5): with its defaults (seed 7, 2027-04-07 11:00) it must reproduce the frozen scene_meta.json.
+    Test = {
+        $mine = Join-Path $Sim 'work\scenes\paint_base\scene_meta.json'
+        $ref = Join-Path $Sim 'tests\regression\data\field\scenes\paint_base\scene_meta.json'
+        (Test-Path $mine) -and ((Get-FileHash $mine).Hash -eq (Get-FileHash $ref).Hash)
+    }
+    Run = {
+        $d = Join-Path $Sim 'work\scenes\paint_base'
+        if (Test-Path $d) { Stop-Setup "$d exists but differs from the reference scene; not overwriting it. Ask." }
+        Invoke-Native $Venv @('-m', 's2r.scene.field', '--out', $d)
+    }
+}
 $stages['verify'] = @{
     # Checks only, no rendering. MATLAB must be activated (sign in once in the MATLAB window) first.
     Test = { $false }
@@ -363,8 +388,13 @@ $stages['verify'] = @{
         $m = "cd('$Sim'); startup_sim2real; v = ver; disp(strjoin({v.Name}, ', '))"
         if (-not (Test-Path $MatlabExe)) { Request-User 'MATLAB is not installed yet (see the matlab stage)' }
         Write-Host '  MATLAB check. If it fails with a licence error: start MATLAB once, sign in and activate, then re-run.'
-        & $MatlabExe -batch $m
-        if ($LASTEXITCODE -ne 0) { Request-User 'activate MATLAB: start it once from the Start menu and sign in with your MathWorks account, then re-run' }
+        $out = & $MatlabExe -batch $m
+        $rc = $LASTEXITCODE
+        $out | ForEach-Object { Write-Host $_ }
+        if ($rc -ne 0) { Request-User 'activate MATLAB: start it once from the Start menu and sign in with your MathWorks account, then re-run' }
+        $missing = @($out | Where-Object { $_ -match '^\s+\S+\s+MISSING' })
+        if ($missing -match 'java') { Request-User 'MATLAB has no Java: in MATLAB, Home > Add-Ons > Get Add-Ons, install "MATLAB Support for OpenJDK" (MathWorks), restart MATLAB, then re-run' }
+        if ($missing) { Stop-Setup "startup_sim2real reports missing: $(($missing | ForEach-Object { $_.Trim() }) -join '; ')" }
         Write-Host "`n  Next, in a Claude session: vet the event log, then run tests\renderer_check (it renders one frame on the GPU)." -ForegroundColor Cyan
     }
 }

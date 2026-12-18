@@ -166,6 +166,7 @@ if sampling
     if ~isempty(v)
         fprintf('[render] GPU memory: peak %.0f MiB in use (lint estimate %.2f GiB for pbrt)\n', max(v), estGiB);
         logf = fullfile(s2r.paths().renders, 'vram_log.csv');
+        if ~isfolder(fileparts(logf)), mkdir(fileparts(logf)); end   % work/ is not versioned: a fresh clone has none
         newf = ~isfile(logf); fid = fopen(logf, 'a');
         if newf, fprintf(fid, 'time,scene,bands,max_samples,est_gib,peak_mib,baseline_mib,seconds\n'); end
         fprintf(fid, '%s,%s,%d,%d,%.3f,%.0f,%.0f,%.1f\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'), base, bands, ...
