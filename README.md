@@ -101,6 +101,7 @@ Create `work/STOP_SWEEP` to stop a sweep cleanly between renders.
 | `python/s2r/` | Python package: `scene/`, `render/` (lint), `camera/` (MJPEG, distortion), `eval/`, `measure/` (camera measurement tools) |
 | `calibkit/` | camera calibration utility |
 | `renderer/` | our pbrt-v4 Windows build: patches, build script, toolchain compatibility |
+| `setup/` | machine setup: `windows/setup_workstation.ps1` installs and checks the whole pinned toolchain (how: [`docs/CLAUDE_PROJECT.md`](docs/CLAUDE_PROJECT.md)) |
 | `tests/` | `regression/` (goldens), `lint/` (GPU-safety cases), `matlab/` |
 | `docs/` | write-ups (see below) |
 | `work/` | generated scenes and renders (not versioned, ~10 GB) |
@@ -133,6 +134,7 @@ intended and has been checked.
 | file | about |
 |---|---|
 | [`RESUME.md`](RESUME.md) | current state, results so far, next steps |
+| [`docs/CLAUDE_PROJECT.md`](docs/CLAUDE_PROJECT.md) | instructions for the Claude project; Task 1 sets up a Windows GPU machine with `setup/` |
 | [`docs/HANDOFF_test_render.md`](docs/HANDOFF_test_render.md) | setting up on another machine and first test renders (options, what can be rendered) |
 | [`docs/camera-calibration.md`](docs/camera-calibration.md) | measuring the real camera (lens, sharpness, noise, MJPEG) |
 | [`docs/sensor/VALIDATION.md`](docs/sensor/VALIDATION.md) | the camera model, parameter by parameter: measured vs assumed |

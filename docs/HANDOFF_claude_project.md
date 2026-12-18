@@ -77,6 +77,10 @@ The repos are public, so everything pushed is world-readable and stays in histor
 The goal is to render on the desktop's GPU with exactly the laptop's renderer. Do the steps in order;
 each ends in a check. Stop and report if a check fails.
 
+**Automated:** [`../setup/windows/setup_workstation.ps1`](../setup/windows/setup_workstation.ps1) does steps 2-4 (and installs the
+toolchain), with the user doing only the sign-ins. How to run it: [`CLAUDE_PROJECT.md`](CLAUDE_PROJECT.md),
+"Task 1". The manual steps below stay as the reference for what it does.
+
 1. **The user signs in first:** `gh auth login` (GitHub). MATLAB's licence, and the NVIDIA developer
    account for OptiX, come up in step 4.
 2. **Clone** (section 1; public, so HTTPS needs no key):

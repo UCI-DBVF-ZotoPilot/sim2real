@@ -62,7 +62,9 @@ Remotes: private repos in the UCI-DBVF-ZotoPilot GitHub org (remote name `dbvf`)
   `docs/prompts/10-cpu-gpu-pipelining.md`.**
 - Working from the Claude project (cloud vs desktop vs bench laptop, privacy rules, desktop auto-setup):
   `docs/HANDOFF_claude_project.md`.
-- Setting up and doing first renders on another machine: `docs/HANDOFF_test_render.md`.
+- Setting up a new Windows GPU machine (automated): `setup/windows/setup_workstation.ps1`, run as `docs/CLAUDE_PROJECT.md` "Task 1" says.
+  That file is also the Claude project's instructions.
+- First renders on another machine: `docs/HANDOFF_test_render.md`.
 - Speed and memory: `docs/performance.md`, `docs/speedup-plan.md`.
 - Camera model: `docs/sensor/VALIDATION.md`, `docs/sensor/PIPELINE_AUDIT.md`; bench calibration
   `docs/sensor/calibration_20261216/`.
