@@ -1,0 +1,89 @@
+From 27d3b7f06d3f5dd60de7c4cc1853347ae65586d8 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 01:26:13 -0800
+Subject: [PATCH 13/13] sim2real: stable MixMaterial choice, reproducible
+ renders (PBRT_S2R_STABLE_MIX)
+
+MixMaterial::ChooseMaterial hashes the two material pointers, so its
+stochastic choice depends on allocation addresses, which change from run
+to run. Two renders of the same scene with the same seed then differ
+(about 7% of pixels on a test scene, CPU single-threaded included),
+although each is unbiased.
+
+Each MixMaterial now gets a creation-order id (materials are created
+serially) and the hash uses that id instead of the pointers. Nested
+mixes get distinct ids, so their choices stay decorrelated. This changes
+the noise realization (like a seed), not its distribution: against the
+61-band reference the DN error is unchanged (RMS 0.414, mean 0.0000),
+and repeat renders are bit-identical. PBRT_S2R_STABLE_MIX=0 restores the
+address hash. pbrt prints which choice is in use.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/materials.cpp | 14 +++++++++++++-
+ src/pbrt/materials.h   | 10 ++++++++--
+ 2 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/src/pbrt/materials.cpp b/src/pbrt/materials.cpp
+index 5869a00..f15c7a5 100644
+--- a/src/pbrt/materials.cpp
++++ b/src/pbrt/materials.cpp
+@@ -121,7 +121,19 @@ MixMaterial *MixMaterial::Create(Material materials[2],
+                        "for its \"amount\" parameter.");
+ #endif
+ 
+-    return alloc.new_object<MixMaterial>(materials, amount);
++    // sim2real: hash a creation-order id instead of the material addresses
++    // (see MixMaterial::ChooseMaterial), so renders are reproducible run to
++    // run. PBRT_S2R_STABLE_MIX=0 restores upstream's address hash.
++    static int nextStableId = 0;
++    static bool stable = [] {
++        const char *e = getenv("PBRT_S2R_STABLE_MIX");
++        bool on = !(e && *e && atoi(e) == 0);
++        printf("[s2r] MixMaterial choice: %s\n",
++               on ? "stable ids" : "material addresses (PBRT_S2R_STABLE_MIX=0)");
++        return on;
++    }();
++    int stableId = stable ? nextStableId++ : -1;
++    return alloc.new_object<MixMaterial>(materials, amount, stableId);
+ }
+ 
+ // HairMaterial Method Definitions
+diff --git a/src/pbrt/materials.h b/src/pbrt/materials.h
+index 6474206..f5b00f8 100644
+--- a/src/pbrt/materials.h
++++ b/src/pbrt/materials.h
+@@ -276,7 +276,8 @@ class MixMaterial {
+     using BSSRDF = void;
+ 
+     // MixMaterial Public Methods
+-    MixMaterial(Material m[2], FloatTexture amount) : amount(amount) {
++    MixMaterial(Material m[2], FloatTexture amount, int stableId = -1)
++        : amount(amount), stableId(stableId) {
+         materials[0] = m[0];
+         materials[1] = m[1];
+     }
+@@ -289,7 +290,11 @@ class MixMaterial {
+             return materials[0];
+         if (amt >= 1)
+             return materials[1];
+-        Float u = HashFloat(ctx.p, ctx.wo, materials[0], materials[1]);
++        // sim2real: hashing the material pointers makes the choice depend on
++        // allocation addresses, which change from run to run. A stable id
++        // (creation order) gives the same choice every run.
++        Float u = (stableId >= 0) ? HashFloat(ctx.p, ctx.wo, stableId)
++                                  : HashFloat(ctx.p, ctx.wo, materials[0], materials[1]);
+         return (amt < u) ? materials[0] : materials[1];
+     }
+ 
+@@ -347,6 +352,7 @@ class MixMaterial {
+     // MixMaterial Private Members
+     FloatTexture amount;
+     Material materials[2];
++    int stableId = -1;
+ };
+ 
+ // HairMaterial Definition
+-- 
+2.56.1.windows.2
+

@@ -2,8 +2,8 @@
 
 Everything needed to rebuild our pbrt-v4 NIR renderer and run it safely, from a bare Windows 11 machine
 with an NVIDIA GPU. The reference is the DBVF laptop, captured on 2026-12-15. The source is fully in this
-repo: [`pbrt-win/patches/`](pbrt-win/patches/) holds 11 patches on ISET's fork at db02147. Applied in order,
-they give git tree `9b82980` (`6a0d5da`, the laptop's pbrt source checked 2026-12-15, plus patch 0011, sequence
+repo: [`pbrt-win/patches/`](pbrt-win/patches/) holds 13 patches on ISET's fork at db02147. Applied in order,
+they give git tree `53877ce` (`9b82980` before patches 0012-0013 on 2026-12-18; `6a0d5da`, the laptop's pbrt source checked 2026-12-15, plus patch 0011, sequence
 mode, which leaves normal renders bit-identical). Before 2026-12-15 the tree was
 `30c879a`; the only difference is a user-folder default in two build scripts, now `%USERPROFILE%` (no compiled
 source changed, so the verification below still holds).
@@ -67,7 +67,7 @@ The rules that apply throughout ([`COMPATIBILITY.md`](COMPATIBILITY.md)):
    git submodule update --init --recursive
    git -c user.name="you" -c user.email="you@example.com" am <path>\sim2real\renderer\pbrt-win\patches\*.patch
    ```
-   - **Check:** `git rev-parse HEAD^{tree}` prints `9b82980d91413ea464d48a9bd1146c8bdd4b0de3`. That
+   - **Check:** `git rev-parse HEAD^{tree}` prints `53877ce5d76068dbec9ca3e81eae55bb9c6100ac`. That
      proves the source is identical to the reference.
    - Never push this tree anywhere: it's a fork of a third-party repo.
 7. **Build** (about 3 min on the reference). Set only the paths that differ from the reference:

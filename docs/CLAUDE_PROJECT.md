@@ -105,7 +105,7 @@ is safe to re-run.
    - GSL 2.8 through vcpkg at commit `2b79905a`;
    - the three repos, with remote `dbvf` and the no-reply email;
    - ISETCam `111564fa` and ISET3d `b26f005`;
-   - pbrt-v4 at `db02147` plus our patches. It checks the source tree equals `9b82980` before building
+   - pbrt-v4 at `db02147` plus our patches. It checks the source tree equals `53877ce` before building
      `build_nir_k16`;
    - MATLAB `startup.m`, the Python venv (`payload_vision`, `opencv-python==5.1.0.95`) and
      `config\sim2real.local.json`;

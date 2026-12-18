@@ -52,6 +52,19 @@ machine; re-check after any driver, toolkit or OS update.
   `build_nir_k16` was then rebuilt from this tree (so it now has 0010 and 0011). It gave the same
   bits as the tested build in sequence and per-frame renders, and the same renderer check.
 
+- 2026-12-18: patches 0012 (sequence mode writes each EXR on a host thread from a pinned copy of the film)
+  and 0013 (MixMaterial picks by a creation-order id instead of memory addresses, on by default,
+  `PBRT_S2R_STABLE_MIX=0` restores upstream), same toolchain (CUDA 12.9, OptiX 8.0, driver 621.47, RTX 5090).
+  Sequence frame time 4.54 -> 3.40 s. Before 0013, two renders of a scene with mix materials differed run to
+  run (allocation addresses); with it, repeat renders are bit-identical, CPU and GPU. Checks against a
+  control build (production source + 0013 only): per-frame, sequence, keyframe and CPU white-reference
+  renders 0.0000 DN; vs the 61-band reference DN RMS 0.414, mean 0.0000, same as before. A failed EXR write
+  makes pbrt exit 1 with an error after the finished frames; MATLAB then errors cleanly. Renderer check:
+  CLOSE (0.037%; the previous exe 0.041% on the same run). `build_nir_k16\pbrt.exe` was replaced by this
+  build; the previous exe is `build_nir_k16_p0011\pbrt.exe`, listed second in `config/sim2real.local.json`.
+  Tested on its own and not shipped: CUDA 13.5 + OptiX 9.1 (bit-different beyond rounding, ~2.6% faster,
+  within noise) and OptiX 9.1 on CUDA 12.9 (bit-identical, same speed).
+
 **Open risk and decision:** OptiX 8.0 on Blackwell is undocumented but field-proven for our feature
 set. Moving to OptiX 9.x would make every pair documented, but needs pbrt-side changes
 (`optixTrace` restrictions in callables) and its own small-first validation. Revisit this if any
