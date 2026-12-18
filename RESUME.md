@@ -30,6 +30,7 @@ stays local; its source is `renderer/pbrt-win/patches/`.
 - mono camera stage;
 - keyframes + depth reprojection (`'KeyEvery'`; not with `'Drone'`);
 - 2× supersampled keyframes.
+- concurrent renders, 2026-12-17: `run_sweep.ps1 -Workers 3` renders whole jobs side by side through a VRAM-total launch gate. 2.1× on the drone sweep, outputs bit-identical to serial (`docs/pipelining.md`).
 
 The optics stage no longer magnifies the image by 0.3% (fixed 2026-12-14).
 

@@ -28,6 +28,7 @@ function exrFile = renderLocal(thisR)
 
 persistent lintCache                                      % see S2R_LINT_CACHE below
 tPhase = struct(); t0 = tic;
+concurrent = false; gate = struct('exclusive', false);
 sceneDir = thisR.get('output folder');
 [~, base] = fileparts(thisR.get('output file'));
 if ~isfolder(fullfile(sceneDir, 'renderings')), mkdir(fullfile(sceneDir, 'renderings')); end
@@ -99,6 +100,22 @@ if ~isempty(exe)
     % host RAM gate, CPU and GPU: physical RAM and commit charge must fit the job + 4 GiB
     % (2026-12-06: host RAM hit 99% with the disk paging; WDDM managed memory also needs host backing)
     need = 0; if ~isempty(estGiB), need = estGiB; end
+    % Concurrent renders (S2R_MAX_PBRT > 1, set by run_sweep.ps1 -Workers; user 2026-12-17 lifted the
+    % one-GPU-job rule and approved this gate): launch_gate.ps1 replaces the host + GPU preflights with
+    % one check under a machine-wide mutex that counts every render in flight (a ledger entry per
+    % render, written before pbrt starts, deleted after it exits): VRAM sum <= card - 3 GiB using each
+    % render's MEASURED peak + 0.5 GiB (unmeasured kinds run alone once and get measured), host RAM and
+    % commit likewise, driver health as gpu_preflight.ps1. It waits for room; it fails only on driver
+    % trouble. Unset / 1: the serial gates below, unchanged.
+    maxPbrt = str2double(getenv('S2R_MAX_PBRT'));
+    concurrent = ~isnan(maxPbrt) && maxPbrt > 1;
+    if concurrent
+    gate = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt, strcmp(dev, 'gpu'));
+    ledgerDone = onCleanup(@() deleteIfThere(gate.entry));      % after pbrt exits, or on any error
+    mem = gate.mem;
+    tPhase.gate = toc(t0); t0 = tic;
+    devFlag = ''; if strcmp(dev, 'gpu'), devFlag = '--gpu '; end
+    else    % serial gates, unchanged (left unindented to keep the diff readable)
     [~, hp] = system(sprintf('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" -NeedGiB %.2f', ...
         fullfile(here, 'private', 'host_preflight.ps1'), need));
     hp = strtrim(hp); fprintf('[host] %s\n', hp);
@@ -120,6 +137,7 @@ if ~isempty(exe)
         tPhase.gpucheck = toc(t0);
     else
         devFlag = '';
+    end
     end
     if ~isempty(getenv('S2R_PBRT_SEED'))                 % a second, independent render (noise floor)
         devFlag = sprintf('%s--seed %d ', devFlag, round(str2double(getenv('S2R_PBRT_SEED'))));
@@ -148,8 +166,16 @@ fprintf('[render] %s\n', cmd);
 % Peak GPU memory during GPU renders: one long-lived nvidia-smi sampler (a single NVML session,
 % not repeated launches), stopped after pbrt exits. Logged to work/renders/vram_log.csv to recalibrate
 % the lint's memory model against reality.
-sampling = ~isempty(exe) && strcmp(dev, 'gpu');
-if sampling
+% Concurrent mode: only a render that runs alone to be measured (gate.exclusive) samples, with a
+% sampler stopped by its own PID (the serial stop below would kill other workers' samplers).
+sampling = ~isempty(exe) && strcmp(dev, 'gpu') && (~concurrent || gate.exclusive);
+if sampling && concurrent
+    vfile = [tempname '.csv'];
+    [~, spid] = system(sprintf(['powershell -NoProfile -Command "(Start-Process nvidia-smi -ArgumentList ' ...
+        '''--query-gpu=memory.used'',''--format=csv,noheader,nounits'',''-lms'',''500'' ' ...
+        '-RedirectStandardOutput ''%s'' -WindowStyle Hidden -PassThru).Id"'], vfile));
+    spid = str2double(strtrim(spid));
+elseif sampling
     vfile = [tempname '.csv'];
     % stdout redirect, not -f: nvidia-smi's -f file is only flushed on a clean exit (tested 2026-12-06)
     system(sprintf('start "" /b cmd /c "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 500 > "%s""', vfile));
@@ -159,7 +185,33 @@ t = tic;
 el = toc(t); tPhase.pbrt = el; t0 = tic;
 fprintf('[render] pbrt finished in %.1f s (status %d)\n', el, status);
 w = regexp(out, '\[sim2real\][^\n]*', 'match', 'once'); if ~isempty(w), fprintf('[render] %s\n', w); end
-if sampling
+if concurrent
+    peakMiB = NaN;
+    if sampling
+        if ~isnan(spid), system(sprintf('powershell -NoProfile -Command "Stop-Process -Id %d -Force"', spid)); end
+        pause(0.2);
+        v = []; if isfile(vfile), v = readmatrix(vfile); delete(vfile); end
+        if ~isempty(v)
+            peakMiB = max(v);
+            pbrtGiB = (peakMiB - mem(1)) / 1024;
+            % this kind is now measured: later launches reserve its peak + 0.5 GiB and may run beside others
+            if status == 0 && pbrtGiB > 0
+                s2r.writeJson(gate.rfile, struct('key', gate.key, 'pbrt_peak_gib', pbrtGiB, ...
+                    'r_gib', pbrtGiB + 0.5, 'measured', datestr(now, 'yyyy-mm-dd HH:MM:SS')));
+            end
+            fprintf('[render] GPU memory: peak %.0f MiB in use, pbrt %.2f GiB (lint estimate %.2f GiB), measured alone\n', ...
+                peakMiB, pbrtGiB, estGiB);
+        end
+    end
+    % concurrent rows go to their own file (exe and key columns; the serial vram_log.csv keeps its format)
+    logf = fullfile(s2r.paths().renders, 'vram_log_concurrent.csv');
+    if ~isfolder(fileparts(logf)), mkdir(fileparts(logf)); end
+    fid = fopen(logf, 'a');
+    fprintf(fid, '%s,%s,%s,%d,%.3f,%.3f,%d,%.0f,%.0f,%.1f,%d\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'), base, ...
+        exe, maxSamples, estGiB, gate.r, gate.exclusive, peakMiB, mem(1), el, feature('getpid'));
+    fclose(fid);
+    tPhase.sampler = toc(t0);
+elseif sampling
     % stop only the sampler we started (nvidia-smi holds no CUDA context; pbrt has already exited)
     system('powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''nvidia-smi.exe''\" | Where-Object { $_.CommandLine -match ''-lms 500'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"');
     v = []; if isfile(vfile), v = readmatrix(vfile); delete(vfile); end
@@ -197,4 +249,35 @@ md = java.security.MessageDigest.getInstance('SHA-256');
 md.update(typecast(uint8(unicode2native(sprintf('%s|%s|%s|%d|%d', main, sig, exe, bands, maxSamples), ...
     'UTF-8')), 'int8'));
 key = sprintf('%02x', typecast(md.digest(), 'uint8'));
+end
+function g = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt, gpu)
+% launch_gate.ps1 for one render: waits until it fits beside the renders in flight, then writes this
+% render's ledger entry (deleted by the caller after pbrt exits). The reservation kind is the exe, the
+% scene with the worker suffix removed (payload_grass_w2 -> payload_grass), the queue cap and the lint
+% estimate; its measured peak (work/gpu_ledger/measured/<hash>.json) is written the first time the kind
+% runs alone.
+ledger = fullfile(s2r.paths().work, 'gpu_ledger');
+if ~isfolder(fullfile(ledger, 'measured')), mkdir(fullfile(ledger, 'measured')); end
+kind = regexprep(base, '_w\d+(?=(_whiteref)?$)', '');
+g.key = sprintf('%s|%s|%d|%.2f', exe, kind, maxSamples, need);
+md = java.security.MessageDigest.getInstance('SHA-256');
+md.update(typecast(uint8(unicode2native(g.key, 'UTF-8')), 'int8'));
+h = sprintf('%02x', typecast(md.digest(), 'uint8'));
+g.rfile = fullfile(ledger, 'measured', [h(1:16) '.json']);
+[~, out] = system(sprintf(['powershell -NoProfile -ExecutionPolicy Bypass -File "%s" -Ledger "%s" -RFile "%s" ' ...
+    '-Key "%s" -Scene "%s" -NeedGiB %.2f -MaxPbrt %d -MatlabPid %d -Gpu %d'], ...
+    fullfile(here, 'private', 'launch_gate.ps1'), ledger, g.rfile, g.key, base, need, maxPbrt, ...
+    feature('getpid'), gpu));
+lines = strtrim(splitlines(strtrim(out)));
+for k = 1:numel(lines), fprintf('[gate] %s\n', lines{k}); end
+last = lines{end};
+if ~startsWith(last, 'OK'), error('s2r.renderLocal: launch gate failed: %s', last); end
+% OK <used_MiB> <total_MiB> <reserved_GiB> <exclusive 0/1> <entry file>
+tok = regexp(last, '^OK (\S+) (\S+) (\S+) (\d) (.+)$', 'tokens', 'once');
+g.mem = [str2double(tok{1}) str2double(tok{2})];
+g.r = str2double(tok{3}); g.exclusive = tok{4} == '1'; g.entry = tok{5};
+end
+
+function deleteIfThere(f)
+if isfile(f), delete(f); end
 end

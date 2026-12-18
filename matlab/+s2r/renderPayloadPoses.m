@@ -62,6 +62,7 @@ arguments
     opts.DryRun (1,1) logical = false                   % pose.json only: no scene, no render
     opts.Drone (1,:) char = ''                          % folder of per-frame airframe includes (s2r.scene.drone frames)
     opts.DroneModel (1,:) char = ''                     % s2r.scene.drone model JSON ('' = placeholder)
+    opts.SceneName (1,:) char = 'payload_grass'         % concurrent workers: one scene folder each (run_sweep -Workers)
 end
 % Keyframes (opts.KeyEvery = N > 0, docs/speedup-plan.md step 5): frames 1, 1+N, 1+2N, ... and the last
 % are rendered with opts.KeyPad more overscan and save key.mat (mono signal, depth, LookAt); every other
@@ -73,7 +74,7 @@ if ~isempty(opts.Drone) && opts.KeyEvery > 0      % a moving shadow breaks the k
 end
 if ~opts.DryRun, s2r.isetInit(); end
 p = s2r.paths();
-sceneName = 'payload_grass';
+sceneName = opts.SceneName;
 g = s2r.payloadGeometry();
 at = opts.At; lift = g.lift_on_grass_m; zRing = g.ring_z_m + lift;
 W = 1280; H = 800;
@@ -97,16 +98,20 @@ if opts.DryRun
     return
 end
 python = s2r.config().python;
-setpref('ISETDocker', 'workDir', fullfile(piRootPath, 'local'));
+% only when it differs: concurrent workers would otherwise all rewrite the prefs file at start
+if ~isequal(getpref('ISETDocker', 'workDir', ''), fullfile(piRootPath, 'local'))
+    setpref('ISETDocker', 'workDir', fullfile(piRootPath, 'local'));
+end
 
 % one scene for the whole sequence: the payload does not move
+outArg = ''; if ~strcmp(sceneName, 'payload_grass'), outArg = sprintf(' --out %s', sceneName); end
 droneArgs = '';
 if ~isempty(opts.Drone)                                 % the airframe moves with the camera: an include per frame
     droneArgs = ' --drone-dynamic';
     if ~isempty(opts.DroneModel), droneArgs = sprintf('%s --drone-model "%s"', droneArgs, opts.DroneModel); end
 end
-[st, msg] = system(sprintf('"%s" -m s2r.scene.payload_field --yaw-deg %.2f --lift-m %.3f --at %.4f %.4f --rings %s --floor %s%s', ...
-    python, opts.PayloadYaw, lift, at, opts.Rings, opts.Floor, droneArgs));
+[st, msg] = system(sprintf('"%s" -m s2r.scene.payload_field --yaw-deg %.2f --lift-m %.3f --at %.4f %.4f --rings %s --floor %s%s%s', ...
+    python, opts.PayloadYaw, lift, at, opts.Rings, opts.Floor, droneArgs, outArg));
 if st ~= 0, error('s2r.scene.payload_field failed: %s', msg); end
 sceneDir = fullfile(p.scenes, sceneName);
 meta = jsondecode(fileread(fullfile(sceneDir, 'scene_meta.json')));
@@ -115,7 +120,8 @@ if ~isempty(opts.Sun), el = opts.Sun(1); az = opts.Sun(2); meta.illuminance_lux 
 meta0lux = meta.illuminance_lux;                        % (meta is reused per frame below)
 sunDir = 100 * [cosd(el) * sind(az), cosd(el) * cosd(az), sind(el)];
 lights = s2r.sunSkyLights(sunDir, meta.sky_fraction * sind(el) / pi);
-radianceScale = s2r.whiteReferenceScale(sceneDir, meta, lights);
+wrefOut = ''; if ~strcmp(sceneName, 'payload_grass'), wrefOut = [sceneName '_whiteref']; end
+radianceScale = s2r.whiteReferenceScale(sceneDir, meta, lights, wrefOut);
 copyfile(trajectoryCsv, fullfile(outDir, 'trajectory.csv'));
 % frames differ only in the camera: let s2r.renderLocal reuse the first frame's passed lint
 oldLintCache = getenv('S2R_LINT_CACHE');
