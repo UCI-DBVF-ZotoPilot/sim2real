@@ -82,7 +82,11 @@ def g3():
 
 
 def g4():
+    # The golden is the default lint (K16 memory model off). Sweeps and the renderer check set
+    # S2R_LINT_LAMBDA_PER_RAY=16, which only changes lint's GPU-memory estimate, never the render, so
+    # pin it off here: the case then gives the same report in any shell.
     env = dict(os.environ, PBRT_MAX_SAMPLES="524288")
+    env.pop("S2R_LINT_LAMBDA_PER_RAY", None)
     txt = run([PY, "-m", "s2r.render.lint", REG_SCENE / f"{REG_SCENE.name}.pbrt", "--vram-gb", "16"], env=env)
     return {"lint": [ln.replace(str(REG_SCENE), "<SCENE>") for ln in txt.splitlines()]}
 
