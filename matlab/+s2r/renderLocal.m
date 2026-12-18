@@ -125,6 +125,12 @@ if ~isempty(exe)
     % host RAM gate, CPU and GPU: physical RAM and commit charge must fit the job + 4 GiB
     % (2026-12-06: host RAM hit 99% with the disk paging; WDDM managed memory also needs host backing)
     need = 0; if ~isempty(estGiB), need = estGiB; end
+    % pbrt sequence mode writes each frame on a host thread from one pinned (page-locked) copy of the
+    % film (patch 0012): sizeof(GBufferFilm::Pixel) = 712 B per pixel in the 61-band build, ~0.75 GiB
+    % at 1344x840. Pinned memory cannot be paged out, so it counts against host RAM like the job itself.
+    if ~isempty(opts.sequence)
+        need = need + prod(double(thisR.get('film resolution'))) * 712 / 2^30;
+    end
     % Concurrent renders (S2R_MAX_PBRT > 1, set by run_sweep.ps1 -Workers; user 2026-12-17 lifted the
     % one-GPU-job rule and approved this gate): launch_gate.ps1 replaces the host + GPU preflights with
     % one check under a machine-wide mutex that counts every render in flight (a ledger entry per

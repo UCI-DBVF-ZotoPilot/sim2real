@@ -1,0 +1,560 @@
+From 84353eb43af9c0b3a1cad0c372c63a24e6ed6800 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 01:06:05 -0800
+Subject: [PATCH 12/13] sim2real: sequence mode writes each frame's EXR on a
+ host thread
+
+While the GPU renders frame k+1, one writer thread builds and writes frame k's
+EXR from host data only (GBufferFilm::S2ROutputJob): the film's output settings,
+the camera metadata with the colour space resolved to chromaticities, and a
+pinned copy of the pixels. On Windows the CPU must not touch CUDA managed memory
+while a kernel runs, and the film, camera and colour spaces live there. At most
+one write is in flight; the "[s2r-seq] frame" line s2r.renderLocal waits for is
+printed after the EXR is closed, in frame order. A failed write ends the run with
+an error. PBRT_S2R_ASYNC_OUTPUT=0 keeps the synchronous path.
+
+GetImage and the writer share one body (BuildImage), which now looks up the
+channel descriptors once instead of per pixel and allocates the spectral-basis
+matrix only when it is written. Both paths print per-phase timing as
+"[s2r-seq-time]" lines.
+
+Measured (9-frame sequence, RTX 5090, cap 1,146,880): 4.54 -> 3.40 s/frame
+(synchronous path with the lookup fix 4.12). EXRs byte-identical to build_nir_k16
+except renderTimeSeconds; MATLAB end-to-end 0 DN difference.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp                 | 158 +++++++++++++++++++++++++-----
+ src/pbrt/film.h                   |  39 ++++++++
+ src/pbrt/sim2real/device_film.cpp |  33 +++++++
+ src/pbrt/sim2real/device_film.h   |   8 ++
+ src/pbrt/util/image.cpp           |  11 ++-
+ src/pbrt/util/image.h             |   6 ++
+ src/pbrt/wavefront/wavefront.cpp  |  90 +++++++++++++++--
+ 7 files changed, 310 insertions(+), 35 deletions(-)
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index cf4af27..2960fa4 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -753,7 +753,112 @@ void GBufferFilm::WriteImage(ImageMetadata metadata, Float splatScale) {
+     image.Write(filename, metadata);
+ }
+ 
++// sim2real: the film's output settings as plain host values (S2ROutputParams, film.h)
++GBufferFilm::S2ROutputParams GBufferFilm::HostParams() const {
++    S2ROutputParams hp;
++    hp.filename = filename;
++    hp.pixelBounds = pixelBounds;
++    hp.fullResolution = fullResolution;
++    hp.writeFP16 = writeFP16;
++    hp.writeRadiance = writeRadiance;
++    hp.writeBasis = writeBasis;
++    hp.nbasis = nbasis;
++    hp.writeAlbedo = writeAlbedo;
++    hp.writePosition = writePosition;
++    hp.writeDz = writeDz;
++    hp.writeMaterial = writeMaterial;
++    hp.writeInstance = writeInstance;
++    hp.writeNormal = writeNormal;
++    hp.writeNs = writeNs;
++    hp.writeVariance = writeVariance;
++    hp.writeRelativeVariance = writeRelativeVariance;
++    hp.filterIntegral = filterIntegral;
++    hp.outputRGBFromSensorRGB = outputRGBFromSensorRGB;
++    return hp;
++}
++
++size_t GBufferFilm::S2RFilmBytes() const {
++    return size_t(pixelBounds.Area()) * sizeof(Pixel);
++}
++
++GBufferFilm::S2ROutputJob GBufferFilm::S2RTakeOutput(ImageMetadata metadata,
++                                                     void *hostPixels,
++                                                     Float splatScale) {
++    // Main thread, GPU idle. Everything the output needs, copied to host memory.
++    S2ROutputJob job;
++    job.params = HostParams();
++    job.splatScale = splatScale;
++    if (pixelsOnDevice)
++        sim2real::CopyDeviceFilmToHostBuffer(pixelData, hostPixels, S2RFilmBytes());
++    else
++        std::memcpy(hostPixels, pixelData, S2RFilmBytes());
++    job.hostPixels = hostPixels;
++
++    // As GetImage() sets them. The colour space is resolved here, as Image::WriteEXR
++    // would resolve it, so the writer never dereferences an RGBColorSpace.
++    metadata.pixelBounds = pixelBounds;
++    metadata.fullResolution = fullResolution;
++    metadata.colorSpace = colorSpace;
++    const RGBColorSpace &cs = *metadata.GetColorSpace();
++    metadata.s2rColorSpaceResolved = true;
++    metadata.s2rWriteChromaticities = (cs != *RGBColorSpace::sRGB);
++    const float chroma[8] = {cs.r.x, cs.r.y, cs.g.x, cs.g.y,
++                             cs.b.x, cs.b.y, cs.w.x, cs.w.y};
++    for (int i = 0; i < 8; ++i)
++        metadata.s2rChromaticities[i] = chroma[i];
++    metadata.colorSpace.reset();
++    job.metadata = metadata;
++    return job;
++}
++
++bool GBufferFilm::S2RWriteOutput(const S2ROutputJob &job) {
++    Image image = BuildImage(job.params, static_cast<const Pixel *>(job.hostPixels),
++                             job.splatScale);
++    LOG_VERBOSE("Writing image %s with bounds %s", job.params.filename,
++                job.params.pixelBounds);
++    return image.Write(job.params.filename, job.metadata);
++}
++
+ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
++    // sim2real: a device film comes back to the host in one copy; read that copy.
++    const Pixel *pixelSrc = pixelData;
++    std::unique_ptr<unsigned char[]> hostPixels;
++    if (pixelsOnDevice) {
++        hostPixels = sim2real::CopyDeviceFilmToHost(
++            pixelData, size_t(pixelBounds.Area()) * sizeof(Pixel));
++        pixelSrc = reinterpret_cast<const Pixel *>(hostPixels.get());
++    }
++    Image image = BuildImage(HostParams(), pixelSrc, splatScale);
++
++    metadata->pixelBounds = pixelBounds;
++    metadata->fullResolution = fullResolution;
++    metadata->colorSpace = colorSpace;
++
++    return image;
++}
++
++// sim2real: GetImage's body, from host values only (S2ROutputParams) so that it can run
++// on a host thread while the GPU renders. The locals below keep the original code's names.
++Image GBufferFilm::BuildImage(const S2ROutputParams &hp, const Pixel *pixelSrc,
++                              Float splatScale) {
++    const std::string &filename = hp.filename;
++    const Bounds2i &pixelBounds = hp.pixelBounds;
++    const bool writeFP16 = hp.writeFP16, writeRadiance = hp.writeRadiance,
++               writeBasis = hp.writeBasis, writeAlbedo = hp.writeAlbedo,
++               writePosition = hp.writePosition, writeDz = hp.writeDz,
++               writeMaterial = hp.writeMaterial, writeInstance = hp.writeInstance,
++               writeNormal = hp.writeNormal, writeNs = hp.writeNs,
++               writeVariance = hp.writeVariance,
++               writeRelativeVariance = hp.writeRelativeVariance;
++    const int nbasis = hp.nbasis;
++    const Float filterIntegral = hp.filterIntegral;
++    const SquareMatrix<3> &outputRGBFromSensorRGB = hp.outputRGBFromSensorRGB;
++    auto PixelIndex = [&](Point2i p) {
++        return size_t(p.x - pixelBounds.pMin.x) +
++               size_t(pixelBounds.pMax.x - pixelBounds.pMin.x) *
++                   size_t(p.y - pixelBounds.pMin.y);
++    };
++
+     // Convert image to RGB and compute final pixel values
+     LOG_VERBOSE("Converting image to RGB and computing final weighted pixel values");
+     PixelFormat format = writeFP16 ? PixelFormat::Half : PixelFormat::Float;
+@@ -847,16 +952,34 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     int num_x = pixelBounds.pMax[0];
+     int num_y = pixelBounds.pMax[1];
+     // float spectralData[num_x * num_y][NSpectrumSamples];
+-    Eigen::MatrixXf spectralData(num_x * num_y, NFilmBands);  // sim2real: film bands
++    // sim2real: film bands; allocated (275 MB at 1344x840) only when it is used
++    Eigen::MatrixXf spectralData;
++    if (writeBasis)
++        spectralData.resize(num_x * num_y, NFilmBands);
+ 
+-    // sim2real: a device film comes back to the host in one copy; read that copy.
+-    const Pixel *pixelSrc = pixelData;
+-    std::unique_ptr<unsigned char[]> hostPixels;
+-    if (pixelsOnDevice) {
+-        hostPixels = sim2real::CopyDeviceFilmToHost(
+-            pixelData, size_t(pixelBounds.Area()) * sizeof(Pixel));
+-        pixelSrc = reinterpret_cast<const Pixel *>(hostPixels.get());
+-    }
++    // sim2real: channel lookups once, not per pixel (same descriptors)
++    ImageChannelDesc albedoRgbDesc, radianceDesc, pDesc, materialDesc, instanceDesc,
++        dzDesc, nsDesc, nDesc, varianceDesc, relVarianceDesc;
++    if (writeAlbedo)
++        albedoRgbDesc = image.GetChannelDesc(AlbedoChannelNames);
++    if (writeRadiance)
++        radianceDesc = image.GetChannelDesc(RadianceChannelNames);
++    if (writePosition)
++        pDesc = image.GetChannelDesc(PositionChannelNames);
++    if (writeMaterial)
++        materialDesc = image.GetChannelDesc(MaterialChannelNames);
++    if (writeInstance)
++        instanceDesc = image.GetChannelDesc(InstanceChannelNames);
++    if (writeDz)
++        dzDesc = image.GetChannelDesc(DzChannelNames);
++    if (writeNs)
++        nsDesc = image.GetChannelDesc(NsChannelNames);
++    if (writeNormal)
++        nDesc = image.GetChannelDesc(NormalChannelNames);
++    if (writeVariance)
++        varianceDesc = image.GetChannelDesc(VarianceChannelNames);
++    if (writeRelativeVariance)
++        relVarianceDesc = image.GetChannelDesc(RelativeVarianceChannelNames);
+ 
+     std::atomic<int> nClamped{0};
+     ParallelFor2D(pixelBounds, [&](Point2i p) {
+@@ -940,13 +1063,11 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         //  set channels values based on users options --zhenyi
+         if (writeAlbedo)
+         {
+-            ImageChannelDesc albedoRgbDesc = image.GetChannelDesc(AlbedoChannelNames);
+             image.SetChannels(pOffset, albedoRgbDesc,
+                             {albedoRgb[0], albedoRgb[1], albedoRgb[2]});
+         }
+         if (writeRadiance)
+         {
+-            ImageChannelDesc radianceDesc = image.GetChannelDesc(RadianceChannelNames);
+             // sim2real: any band count (was written out for 31 and 16 only)
+             image.SetChannels(pOffset, radianceDesc,
+                               pstd::span<const Float>(L, NFilmBands));
+@@ -962,37 +1083,30 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         }
+         if (writePosition)
+         {
+-            ImageChannelDesc pDesc = image.GetChannelDesc(PositionChannelNames);
+             image.SetChannels(pOffset, pDesc, {pt.x, pt.y, pt.z});
+         }
+         if (writeMaterial)
+         {
+-            ImageChannelDesc materialDesc = image.GetChannelDesc(MaterialChannelNames);
+             image.SetChannels(pOffset, materialDesc, {pixel.materialId});
+         }
+         if (writeInstance)
+         {
+-            ImageChannelDesc instanceDesc = image.GetChannelDesc(InstanceChannelNames);
+             image.SetChannels(pOffset, instanceDesc, {pixel.instanceId});
+         }
+         if (writeDz)
+         {
+-            ImageChannelDesc dzDesc = image.GetChannelDesc(DzChannelNames);
+             image.SetChannels(pOffset, dzDesc, {std::abs(dzdx), std::abs(dzdy)});
+         }
+         if (writeNs)
+         {
+-            ImageChannelDesc nsDesc = image.GetChannelDesc(NsChannelNames);
+             image.SetChannels(pOffset, nsDesc, {ns.x, ns.y, ns.z});
+         }
+         if (writeNormal)
+         {
+-            ImageChannelDesc nDesc = image.GetChannelDesc(NormalChannelNames);
+             image.SetChannels(pOffset, nDesc, {n.x, n.y, n.z});
+         }
+         if (writeVariance)
+         {
+-            ImageChannelDesc varianceDesc = image.GetChannelDesc(VarianceChannelNames);
+             image.SetChannels(
+                 pOffset, varianceDesc,
+                 {pixel.rgbVariance[0].Variance(), pixel.rgbVariance[1].Variance(),
+@@ -1000,7 +1114,6 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+         }
+         if (writeRelativeVariance)
+         {
+-            ImageChannelDesc relVarianceDesc = image.GetChannelDesc(RelativeVarianceChannelNames);
+             image.SetChannels(pOffset, relVarianceDesc,
+                             {pixel.rgbVariance[0].RelativeVariance(),
+                             pixel.rgbVariance[1].RelativeVariance(),
+@@ -1046,12 +1159,7 @@ Image GBufferFilm::GetImage(ImageMetadata *metadata, Float splatScale) {
+     if (nClamped.load() > 0)
+         Warning("%d pixel values clamped to maximum fp16 value.", nClamped.load());
+ 
+-
+-    metadata->pixelBounds = pixelBounds;
+-    metadata->fullResolution = fullResolution;
+-    metadata->colorSpace = colorSpace;
+-
+-    return image;
++    return image;  // sim2real: the caller sets the metadata (GetImage, S2RTakeOutput)
+ }
+ 
+ std::string GBufferFilm::ToString() const {
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 743eb12..441d07e 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -381,6 +381,40 @@ class GBufferFilm : public FilmBase {
+     void WriteImage(ImageMetadata metadata, Float splatScale = 1);
+     Image GetImage(ImageMetadata *metadata, Float splatScale = 1);
+ 
++    // sim2real: frame output off the render thread (sequence mode, sim2real/sequence.h).
++    // The film object, its colour space and the camera live in CUDA managed memory. On
++    // Windows the CPU must not touch managed memory while a kernel runs, so a job holds
++    // everything the image build and the EXR write need as plain host values:
++    // - params: copied from this film's members (managed);
++    // - metadata: from the camera (managed) plus pixel bounds and the colour space,
++    //   resolved to chromaticities (ImageMetadata::s2rChromaticities); no pointer kept;
++    // - hostPixels: a host copy of the film pixels (device memory), owned by the caller.
++    struct S2ROutputParams {
++        std::string filename;
++        Bounds2i pixelBounds;
++        Point2i fullResolution;
++        bool writeFP16, writeRadiance, writeBasis, writeAlbedo, writePosition, writeDz,
++            writeMaterial, writeInstance, writeNormal, writeNs, writeVariance,
++            writeRelativeVariance;
++        int nbasis;
++        Float filterIntegral;
++        SquareMatrix<3> outputRGBFromSensorRGB;
++    };
++    struct S2ROutputJob {
++        S2ROutputParams params;
++        ImageMetadata metadata;
++        Float splatScale = 1;
++        const void *hostPixels = nullptr;
++    };
++    // Bytes of film pixels (the size hostPixels must have).
++    size_t S2RFilmBytes() const;
++    // Main thread, GPU idle: copies the pixels into hostPixels and fills a job.
++    S2ROutputJob S2RTakeOutput(ImageMetadata metadata, void *hostPixels,
++                               Float splatScale = 1);
++    // Any host thread: builds the image as GetImage() does and writes it. Reads host
++    // memory only. Returns false if the write failed.
++    static bool S2RWriteOutput(const S2ROutputJob &job);
++
+     std::string ToString() const;
+     // spectralFilm also resets more properties here, need to check whether we need later. --Zhenyi
+     PBRT_CPU_GPU void ResetPixel(Point2i p) { std::memset(&PixelAt(p), 0, sizeof(Pixel)); }  // sim2real
+@@ -414,6 +448,11 @@ class GBufferFilm : public FilmBase {
+         float instanceId; // zhenyi
+     };
+ 
++    // sim2real: GetImage's body from host values only (film.cpp)
++    S2ROutputParams HostParams() const;
++    static Image BuildImage(const S2ROutputParams &params, const Pixel *pixels,
++                            Float splatScale);
++
+     // GBufferFilm Private Members
+     AnimatedTransform outputFromRender;
+     bool applyInverse;
+diff --git a/src/pbrt/sim2real/device_film.cpp b/src/pbrt/sim2real/device_film.cpp
+index 632ef4b..e054626 100644
+--- a/src/pbrt/sim2real/device_film.cpp
++++ b/src/pbrt/sim2real/device_film.cpp
+@@ -52,5 +52,38 @@ std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
+ #endif
+ }
+ 
++void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    if (cudaDeviceSynchronize() != cudaSuccess ||
++        cudaMemcpy(hostPtr, devicePtr, nBytes, cudaMemcpyDeviceToHost) != cudaSuccess)
++        LOG_FATAL("sim2real device film: read-back failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++#else
++    LOG_FATAL("sim2real device film: not a GPU build");
++#endif
++}
++
++void *AllocPinnedHost(size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    void *ptr = nullptr;
++    if (cudaMallocHost(&ptr, nBytes) != cudaSuccess)
++        LOG_FATAL("sim2real: cudaMallocHost of %d bytes failed: %s", nBytes,
++                  cudaGetErrorString(cudaGetLastError()));
++    return ptr;
++#else
++    return ::operator new(nBytes);
++#endif
++}
++
++void FreePinnedHost(void *ptr) {
++    if (!ptr)
++        return;
++#ifdef PBRT_BUILD_GPU_RENDERER
++    cudaFreeHost(ptr);
++#else
++    ::operator delete(ptr);
++#endif
++}
++
+ }  // namespace sim2real
+ }  // namespace pbrt
+diff --git a/src/pbrt/sim2real/device_film.h b/src/pbrt/sim2real/device_film.h
+index 112aae6..48a0e0e 100644
+--- a/src/pbrt/sim2real/device_film.h
++++ b/src/pbrt/sim2real/device_film.h
+@@ -26,6 +26,14 @@ void *AllocZeroedDeviceFilm(size_t nBytes);
+ std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
+                                                       size_t nBytes);
+ 
++// Waits for the GPU, then copies nBytes of device film into hostPtr (sequence mode's
++// asynchronous output, wavefront.cpp; hostPtr from AllocPinnedHost).
++void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes);
++
++// Page-locked host memory (cudaMallocHost) for fast device-to-host copies.
++void *AllocPinnedHost(size_t nBytes);
++void FreePinnedHost(void *ptr);
++
+ }  // namespace sim2real
+ }  // namespace pbrt
+ 
+diff --git a/src/pbrt/util/image.cpp b/src/pbrt/util/image.cpp
+index 5ee5862..7cb7d67 100644
+--- a/src/pbrt/util/image.cpp
++++ b/src/pbrt/util/image.cpp
+@@ -1235,7 +1235,16 @@ bool Image::WriteEXR(const std::string &name, const ImageMetadata &metadata) con
+         // in EXR files if it finds primaries.  So, we don't write them in
+         // that case in the interests of nicer looking images on the
+         // screen.
+-        if (*metadata.GetColorSpace() != *RGBColorSpace::sRGB) {
++        if (metadata.s2rColorSpaceResolved) {  // sim2real: see ImageMetadata
++            if (metadata.s2rWriteChromaticities) {
++                const float *c = metadata.s2rChromaticities;
++                Imf::Chromaticities chromaticities(
++                    Imath::V2f(c[0], c[1]), Imath::V2f(c[2], c[3]),
++                    Imath::V2f(c[4], c[5]), Imath::V2f(c[6], c[7]));
++                header.insert("chromaticities",
++                              Imf::ChromaticitiesAttribute(chromaticities));
++            }
++        } else if (*metadata.GetColorSpace() != *RGBColorSpace::sRGB) {
+             const RGBColorSpace &cs = *metadata.GetColorSpace();
+             Imf::Chromaticities chromaticities(
+                 Imath::V2f(cs.r.x, cs.r.y), Imath::V2f(cs.g.x, cs.g.y),
+diff --git a/src/pbrt/util/image.h b/src/pbrt/util/image.h
+index 6771eeb..2009f1c 100644
+--- a/src/pbrt/util/image.h
++++ b/src/pbrt/util/image.h
+@@ -159,6 +159,12 @@ struct ImageMetadata {
+     pstd::optional<int> samplesPerPixel;
+     pstd::optional<float> MSE;
+     pstd::optional<const RGBColorSpace *> colorSpace;
++    // sim2real: the colour space resolved in advance (GBufferFilm::S2RTakeOutput), so an
++    // EXR can be written from a host thread without dereferencing an RGBColorSpace
++    // (managed memory) while the GPU runs. When set, WriteEXR uses these instead.
++    bool s2rColorSpaceResolved = false;
++    bool s2rWriteChromaticities = false;
++    float s2rChromaticities[8] = {};  // r.x r.y g.x g.y b.x b.y w.x w.y
+     std::map<std::string, std::string> strings;
+     std::map<std::string, std::vector<std::string>> stringVectors;
+ };
+diff --git a/src/pbrt/wavefront/wavefront.cpp b/src/pbrt/wavefront/wavefront.cpp
+index 154766f..3a507e2 100644
+--- a/src/pbrt/wavefront/wavefront.cpp
++++ b/src/pbrt/wavefront/wavefront.cpp
+@@ -9,10 +9,16 @@
+ #endif  // PBRT_BUILD_GPU_RENDERER
+ #include <pbrt/wavefront/integrator.h>
+ #include <pbrt/sim2real/sequence.h>  // sim2real: sequence mode
++#include <pbrt/sim2real/device_film.h>  // sim2real: pinned output buffer
++#include <pbrt/film.h>
+ #include <pbrt/util/print.h>
+ #include <pbrt/util/progressreporter.h>  // Timer
+ 
++#include <atomic>
+ #include <cstdio>
++#include <cstdlib>
++#include <string>
++#include <thread>
+ 
+ namespace pbrt {
+ 
+@@ -46,16 +52,42 @@ void RenderWavefront(BasicScene &scene) {
+     // sim2real: sequence mode, many frames from one scene (sim2real/sequence.h)
+     if (sim2real::SequenceMode()) {
+         const std::vector<sim2real::SequenceFrame> &frames = sim2real::SequenceFrames();
+-        int nDone = 0;
++        const int nFrames = int(frames.size());
++        int nDone = 0;  // frames whose EXR is complete
+         Timer total;
++
++        // Asynchronous output (default; PBRT_S2R_ASYNC_OUTPUT=0 turns it off): frame k's
++        // pixels are copied to a pinned host buffer while the GPU is idle, then one
++        // writer thread builds and writes the EXR from host data only (GBufferFilm::
++        // S2ROutputJob) while the GPU renders frame k+1. At most one write is in
++        // flight, so EXRs and their "[s2r-seq] frame" lines (which s2r.renderLocal
++        // waits for) come in frame order, each line only after its EXR is closed.
++        GBufferFilm *gbuffer = integrator->film.CastOrNullptr<GBufferFilm>();
++        const char *asyncEnv = getenv("PBRT_S2R_ASYNC_OUTPUT");
++        const bool async = gbuffer && !(asyncEnv && std::string(asyncEnv) == "0");
++        void *pinned = async ? sim2real::AllocPinnedHost(gbuffer->S2RFilmBytes()) : nullptr;
++        std::thread writer;
++        std::atomic<bool> writeFailed{false};
++        std::atomic<int> nWritten{0};
++        auto joinWriter = [&]() {
++            if (writer.joinable())
++                writer.join();
++            if (writeFailed)
++                ErrorExit("[s2r-seq] writing frame %d failed.", nWritten.load() + 1);
++            nDone = nWritten;
++        };
++        Printf("[s2r-seq] output %s\n", async ? "asynchronous" : "synchronous");
++
+         for (const sim2real::SequenceFrame &frame : frames) {
+             if (sim2real::SequenceStopRequested()) {
++                joinWriter();
+                 Printf("[s2r-seq] stop file found: stopping after %d of %d frames\n",
+-                       nDone, int(frames.size()));
++                       nDone, nFrames);
+                 break;
+             }
+             Timer frameTimer;
+             integrator->S2RBeginFrame(frame);
++            Float beginSeconds = frameTimer.ElapsedSeconds();
+             Float frameSeconds = integrator->Render();
+ 
+ #ifdef PBRT_BUILD_GPU_RENDERER
+@@ -68,15 +100,55 @@ void RenderWavefront(BasicScene &scene) {
+             integrator->camera.InitMetadata(&metadata);
+             metadata.renderTimeSeconds = frameSeconds;
+             metadata.samplesPerPixel = integrator->sampler.SamplesPerPixel();
+-            integrator->film.WriteImage(metadata);
+-            ++nDone;
+-            Printf("[s2r-seq] frame %d/%d %s object %s render %.3f s frame %.3f s total "
+-                   "%.1f s\n",
+-                   nDone, int(frames.size()), frame.outFile, frame.object, frameSeconds,
+-                   frameTimer.ElapsedSeconds(), total.ElapsedSeconds());
++            int k = int(&frame - frames.data()) + 1;
++
++            if (!async) {
++                Timer outTimer;
++                integrator->film.WriteImage(metadata);
++                ++nDone;
++                nWritten = nDone;
++                Printf("[s2r-seq-time] frame %d begin %.3f render %.3f output %.3f\n", k,
++                       beginSeconds, frameSeconds, outTimer.ElapsedSeconds());
++                Printf("[s2r-seq] frame %d/%d %s object %s render %.3f s frame %.3f s "
++                       "total %.1f s\n",
++                       k, nFrames, frame.outFile, frame.object, frameSeconds,
++                       frameTimer.ElapsedSeconds(), total.ElapsedSeconds());
++                std::fflush(stdout);
++                continue;
++            }
++
++            // The previous frame's write uses the pinned buffer: wait for it.
++            Timer waitTimer;
++            joinWriter();
++            Float waitSeconds = waitTimer.ElapsedSeconds();
++            Timer copyTimer;
++            GBufferFilm::S2ROutputJob job = gbuffer->S2RTakeOutput(metadata, pinned);
++            Float copySeconds = copyTimer.ElapsedSeconds();
++            Printf("[s2r-seq-time] frame %d begin %.3f render %.3f wait %.3f copy %.3f\n",
++                   k, beginSeconds, frameSeconds, waitSeconds, copySeconds);
+             std::fflush(stdout);
++            std::string outFile = frame.outFile, object = frame.object;
++            writer = std::thread([job = std::move(job), k, nFrames, outFile, object,
++                                  frameSeconds, frameTimer, &total, &writeFailed,
++                                  &nWritten]() {
++                Timer writeTimer;
++                if (!GBufferFilm::S2RWriteOutput(job)) {
++                    writeFailed = true;
++                    return;
++                }
++                nWritten = k;
++                Printf("[s2r-seq-time] frame %d write %.3f\n", k,
++                       writeTimer.ElapsedSeconds());
++                Printf("[s2r-seq] frame %d/%d %s object %s render %.3f s frame %.3f s "
++                       "total %.1f s\n",
++                       k, nFrames, outFile, object, frameSeconds,
++                       frameTimer.ElapsedSeconds(), total.ElapsedSeconds());
++                std::fflush(stdout);
++            });
+         }
+-        Printf("[s2r-seq] done %d/%d frames in %.1f s\n", nDone, int(frames.size()),
++        joinWriter();
++        sim2real::FreePinnedHost(pinned);
++        Printf("[s2r-seq] done %d/%d frames in %.1f s\n", nDone, nFrames,
+                total.ElapsedSeconds());
+         if (Options->printStatistics) {
+ #ifdef PBRT_BUILD_GPU_RENDERER
+-- 
+2.56.1.windows.2
+
