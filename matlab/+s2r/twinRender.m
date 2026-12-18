@@ -38,7 +38,11 @@ arguments
     opts.saveKey char = ''               % mono: save the overscan signal + depth + camera (s2r.reprojectMono)
     opts.monoIn struct = struct([])      % mono: skip the render; S (overscan grid), bandW, wave
     opts.keySS (1,1) double {mustBeInteger, mustBePositive} = 1   % saveKey: render at keySS x, spp / keySS^2
+    opts.writeOnly (1,1) logical = false % sequences: only write the scene exactly as a render would (piWrite)
 end
+% writeOnly (s2r.renderPayloadPoses sequence mode): sets the render's spp, overscan resolution and fov,
+% writes the scene, restores the recipe and returns; the frames are then rendered by one pbrt process
+% (s2r.renderLocal 'sequence') and each comes back here with 'exr'.
 % keySS (step 5c): the scene's pixel filter is a 0.5 px box, so a pixel is the exact area integral and
 % a keySS x render averaged keySS x keySS IS the 1x render (same rays per output pixel). The key keeps
 % the keySS x signal and depth (f x keySS), so frames warped from it are averaged down too
@@ -75,6 +79,17 @@ thisR.set('film resolution', ([W H] + 2 * padK) * ss);
 thisR.set('fov', 2 * atand((H / 2 + padK(2)) / fRender));
 if ~isempty(opts.monoIn) || ~isempty(opts.saveKey)
     assert(opts.mono, 's2r.twinRender: monoIn and saveKey need ''mono'', true');
+end
+if opts.writeOnly
+    piWrite(thisR);
+    if strcmpi(thisR.get('exporter'), 'copy') && ~isempty(thisR.lights)
+        piLightWrite(thisR);
+    end
+    thisR.set('rays per pixel', opts.spp);
+    thisR.set('fov', fov0);
+    thisR.set('film resolution', [W H]);
+    T = struct();
+    return
 end
 
 if ~isempty(opts.monoIn)

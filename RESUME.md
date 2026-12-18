@@ -31,6 +31,7 @@ stays local; its source is `renderer/pbrt-win/patches/`.
 - keyframes + depth reprojection (`'KeyEvery'`; not with `'Drone'`);
 - 2× supersampled keyframes.
 - concurrent renders, 2026-12-17: `run_sweep.ps1 -Workers 3` renders whole jobs side by side through a VRAM-total launch gate. 2.1× on the drone sweep, outputs bit-identical to serial (`docs/pipelining.md`).
+- one pbrt process per sequence, 2026-12-18 (renderer patch 0011, world-space rendering): 4.8 s/frame with 1 worker, vs 7.7. Every frame equals its per-frame render bit for bit, and the radiance stays within noise of the 61-wavelength reference (`docs/pipelining.md`).
 
 The optics stage no longer magnifies the image by 0.3% (fixed 2026-12-14).
 

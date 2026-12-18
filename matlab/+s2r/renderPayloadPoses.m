@@ -63,7 +63,15 @@ arguments
     opts.Drone (1,:) char = ''                          % folder of per-frame airframe includes (s2r.scene.drone frames)
     opts.DroneModel (1,:) char = ''                     % s2r.scene.drone model JSON ('' = placeholder)
     opts.SceneName (1,:) char = 'payload_grass'         % concurrent workers: one scene folder each (run_sweep -Workers)
+    opts.Sequence (1,1) logical = true                  % one pbrt process for all rendered frames (below)
 end
+% Sequence mode (opts.Sequence, pbrt patch 0011, user 2026-12-18): the frames that need pbrt (every frame,
+% or the keyframes) are rendered by ONE pbrt process from one written scene: the scene is parsed and its
+% acceleration structures built once, and only the camera and the drone change per frame. Each frame's
+% EXR then goes through the same camera stage as before, in frame order, while pbrt renders the next
+% ones. A frame's pixels equal its per-frame render bit for bit: both render in world space
+% (s2r.renderLocal) with the drone as an object instance (ObjectBegin + ObjectInstance per frame). Frames
+% already done are skipped; anything left (STOP_SWEEP, an exe without sequence mode) renders per frame.
 % Keyframes (opts.KeyEvery = N > 0, docs/speedup-plan.md step 5): frames 1, 1+N, 1+2N, ... and the last
 % are rendered with opts.KeyPad more overscan and save key.mat (mono signal, depth, LookAt); every other
 % frame is s2r.reprojectMono from its two bracketing keyframes (weighted by time) and then runs the
@@ -139,53 +147,65 @@ base = {'W', W, 'H', H, 'spp', opts.Spp, 'meanLuminance', -1, 'radianceScale', r
 
 % pass 1: keyframes (every frame when KeyEvery = 0); pass 2: frames between keyframes, then references
 order = [keyIdx; find(~isKey)];
+
+c = struct('T', T, 'at', at, 'zRing', zRing, 'outDir', outDir, 'opts', opts, 'isKey', isKey, 'order', order, ...
+    'n', n, 'base', {base}, 'keyIdx', keyIdx, 'W', W, 'H', H, 'el', el, 'az', az, 'meta0lux', meta0lux, ...
+    'lift', lift, 'g', g, 'radianceScale', radianceScale, 'sceneDir', sceneDir, 'sceneName', sceneName, ...
+    'lights', {lights});
+
+if opts.Sequence && ~isfile(p.stopFile) && ~strcmpi(getenv('PBRT_EXE'), 'docker') && ~strcmpi(getenv('PBRT_DEVICE'), 'cpu')
+    todo = keyIdx(arrayfun(@(i) ~isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), keyIdx));
+    if numel(todo) >= 2                                 % (one frame: the per-frame path below)
+        obj = repmat({'-'}, numel(todo), 1);
+        if ~isempty(opts.Drone)                         % every frame's airframe, as definitions only
+            dFiles = arrayfun(@(i) fullfile(opts.Drone, sprintf('drone_f%04d.pbrt', T.frame(i))), todo, 'UniformOutput', false);
+            bad = dFiles(~cellfun(@isfile, dFiles));
+            if ~isempty(bad), error('s2r.renderPayloadPoses: no drone include %s', bad{1}); end
+            writeDrone(fullfile(sceneDir, 'drone_pose.pbrt'), dFiles, T.frame(todo), false);
+            obj = arrayfun(@(i) sprintf('s2r_drone_f%04d', T.frame(i)), todo, 'UniformOutput', false);
+        end
+        % the scene, written exactly as the first frame's render would write it
+        [cam, up, to, d] = cameraPose(T, todo(1), at);
+        thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up, to);
+        f1 = fullfile(outDir, sprintf('f%04d', T.frame(todo(1))));
+        ra = renderArgs(c, todo(1), f1, (cam(3) - zRing) / -d(3));
+        s2r.twinRender(thisR, f1, base{:}, ra{:}, 'writeOnly', true);
+        rDir = fullfile(thisR.get('output folder'), 'renderings');
+        if ~isfolder(rDir), mkdir(rDir); end
+        framesFile = fullfile(rDir, [sceneName '_frames.txt']);
+        fid = fopen(framesFile, 'w');
+        fprintf(fid, '# s2r.renderPayloadPoses sequence: <exr> <LookAt as piWrite writes it> <drone object>\n');
+        for k = 1:numel(todo)
+            [cam, up, to] = cameraPose(T, todo(k), at);
+            thisR.set('from', cam); thisR.set('to', to); thisR.set('up', up);
+            fprintf(fid, '%s %s%s\n', strrep(fullfile(rDir, sprintf('%s_f%04d.exr', sceneName, T.frame(todo(k)))), '\', '/'), ...
+                lookAtText(thisR), obj{k});
+        end
+        fclose(fid);
+        % guard: frame 1's LookAt text must be what piWrite wrote into the scene for frame 1
+        [cam, up, to] = cameraPose(T, todo(1), at);
+        thisR.set('from', cam); thisR.set('to', to); thisR.set('up', up);
+        written = regexp(fileread(thisR.get('output file')), '(?m)^LookAt ([^\r\n]*)', 'tokens', 'once');
+        if ~strcmp(strtrim(written{1}), strtrim(lookAtText(thisR)))
+            error('s2r.renderPayloadPoses: sequence LookAt text differs from piWrite''s: %s vs %s', written{1}, lookAtText(thisR));
+        end
+        fprintf('\n[sequence] one pbrt process for %d frames (%s)\n', numel(todo), framesFile);
+        s2r.renderLocal(thisR, 'sequence', framesFile, 'onFrame', @(k, exr) doFrame(c, todo(k), thisR, exr));
+        if ~any(arrayfun(@(i) isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), todo)) && ~isfile(p.stopFile)
+            warning('s2r.renderPayloadPoses: no frame came back from pbrt''s sequence mode (an exe without it?); rendering per frame');
+        end
+    end
+end
+
 for i = order(:)'
     if isfile(p.stopFile)
         fprintf('[sequence] STOP_SWEEP found, stopping before frame %d\n', T.frame(i)); break
     end
     name = sprintf('f%04d', T.frame(i));
-    fDir = fullfile(outDir, name);
-    [cam, up, to, d] = cameraPose(T, i, at); h = cam(3);
-    dist = (h - zRing) / -d(3);                         % along the optical axis to the ring plane (h - zRing at nadir)
-    meta = struct('keyframe', isKey(i));
-    if ~isfile(fullfile(fDir, '3_mjpeg.png'))
-        fprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg, roll %.1f, pitch %.1f deg\n', ...
-            find(order == i), n, name, repmat(' (keyframe)', 1, isKey(i) && opts.KeyEvery > 0), T.t_s(i), h, ...
-            cam(1:2) - at, T.cam_yaw_deg(i), T.cam_roll_deg(i), T.cam_pitch_deg(i));
-        if ~isempty(opts.Drone)                         % this frame's airframe (s2r.scene.drone frames)
-            dFile = fullfile(opts.Drone, sprintf('drone_f%04d.pbrt', T.frame(i)));
-            if ~isfile(dFile), error('s2r.renderPayloadPoses: no drone include %s', dFile); end
-            copyfile(dFile, fullfile(sceneDir, 'drone_pose.pbrt'));
-        end
-        thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up, to);
-        if isKey(i) && opts.KeyEvery > 0
-            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', dist, 'extraPad', opts.KeyPad, ...
-                'saveKey', fullfile(fDir, 'key.mat'), 'keySS', opts.KeySS);
-        elseif isKey(i)
-            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', dist);
-        else
-            a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
-            tw = tic;
-            K = [loadKey(outDir, T.frame(a)), loadKey(outDir, T.frame(b))];
-            u = (T.t_s(i) - T.t_s(a)) / (T.t_s(b) - T.t_s(a));
-            K(1).w = 1 - u; K(2).w = u;
-            pad = round([W H] / 40);
-            tg = struct('from', cam, 'to', to, 'up', up, 'f', K(1).f, 'size', [H W] + 2 * pad([2 1]));
-            tg.f = tg.f / K(1).ss;                       % key f is at the key's resolution
-            [S, info] = s2r.reprojectMono(K, tg, 'ss', K(1).ss);
-            tWarp = toc(tw);
-            fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
-                T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
-            R = s2r.twinRender(thisR, fDir, base{:}, 'distance_m', dist, ...
-                'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
-            meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
-        end
-        meta.optics_image_scale = R.optics_image_scale;      % 1: geometry-neutral optics (absent = before 2026-12-14)
-        if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [el az meta0lux]; end
-        if ~isempty(opts.Drone), meta.drone_include = dFile; end
-        writePose(fDir, T, i, cam, up, to, at, lift, g, opts, R.exposure_s, radianceScale, meta);
-        if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
-        s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+    [cam, up, to, d] = cameraPose(T, i, at);
+    dist = (cam(3) - zRing) / -d(3);                    % along the optical axis to the ring plane (h - zRing at nadir)
+    if ~isfile(fullfile(outDir, name, '3_mjpeg.png'))
+        doFrame(c, i, [], '');
     else
         fprintf('[sequence] %s done, skipping\n', name);
     end
@@ -207,6 +227,88 @@ for i = order(:)'
     end
 end
 fprintf('[sequence] wrote %s\n', outDir);
+end
+
+function doFrame(c, i, thisR, exr)
+% One frame: pbrt (exr '': render it here; else the sequence's EXR, rendered from thisR's scene) or the
+% keyframe warp, then the camera stage and pose.json. Same steps and order as before sequence mode.
+T = c.T; opts = c.opts; at = c.at; isKey = c.isKey; keyIdx = c.keyIdx; W = c.W; H = c.H; outDir = c.outDir;
+name = sprintf('f%04d', T.frame(i));
+fDir = fullfile(outDir, name);
+[cam, up, to, d] = cameraPose(T, i, at); h = cam(3);
+dist = (h - c.zRing) / -d(3);                           % along the optical axis to the ring plane (h - zRing at nadir)
+meta = struct('keyframe', isKey(i));
+fprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg, roll %.1f, pitch %.1f deg\n', ...
+    find(c.order == i), c.n, name, repmat(' (keyframe)', 1, isKey(i) && opts.KeyEvery > 0), T.t_s(i), h, ...
+    cam(1:2) - at, T.cam_yaw_deg(i), T.cam_roll_deg(i), T.cam_pitch_deg(i));
+dFile = '';
+if ~isempty(opts.Drone)                                 % this frame's airframe (s2r.scene.drone frames)
+    dFile = fullfile(opts.Drone, sprintf('drone_f%04d.pbrt', T.frame(i)));
+    if isempty(exr)
+        if ~isfile(dFile), error('s2r.renderPayloadPoses: no drone include %s', dFile); end
+        writeDrone(fullfile(c.sceneDir, 'drone_pose.pbrt'), {dFile}, T.frame(i), true);
+    end
+end
+if isempty(exr)
+    thisR = sequenceRecipe(c.sceneDir, c.sceneName, c.lights, cam, up, to);
+else
+    thisR.set('from', cam); thisR.set('to', to); thisR.set('up', up);
+end
+if isKey(i)
+    ra = renderArgs(c, i, fDir, dist);
+    R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr);
+else
+    a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
+    tw = tic;
+    K = [loadKey(outDir, T.frame(a)), loadKey(outDir, T.frame(b))];
+    u = (T.t_s(i) - T.t_s(a)) / (T.t_s(b) - T.t_s(a));
+    K(1).w = 1 - u; K(2).w = u;
+    pad = round([W H] / 40);
+    tg = struct('from', cam, 'to', to, 'up', up, 'f', K(1).f, 'size', [H W] + 2 * pad([2 1]));
+    tg.f = tg.f / K(1).ss;                               % key f is at the key's resolution
+    [S, info] = s2r.reprojectMono(K, tg, 'ss', K(1).ss);
+    tWarp = toc(tw);
+    fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
+        T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
+    R = s2r.twinRender(thisR, fDir, c.base{:}, 'distance_m', dist, ...
+        'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
+    meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
+end
+meta.optics_image_scale = R.optics_image_scale;          % 1: geometry-neutral optics (absent = before 2026-12-14)
+if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [c.el c.az c.meta0lux]; end
+if ~isempty(opts.Drone), meta.drone_include = dFile; end
+writePose(fDir, T, i, cam, up, to, at, c.lift, c.g, opts, R.exposure_s, c.radianceScale, meta);
+if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
+s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+if ~isempty(exr) && isfile(exr), delete(exr); end        % sequence EXRs: one per frame, ~110 MB each
+end
+
+function s = lookAtText(thisR)
+% LookAt's nine numbers exactly as piWrite writes them (utilities/piWrite.m)
+from = thisR.get('from'); to = thisR.get('to'); up = thisR.get('up');
+s = sprintf('%0.6f ', [from(:); to(:); up(:)]);
+end
+
+function a = renderArgs(c, i, fDir, dist)
+% twinRender arguments of a rendered frame (keyframes: more overscan, key.mat)
+a = {'distance_m', dist};
+if c.isKey(i) && c.opts.KeyEvery > 0
+    a = [a, {'extraPad', c.opts.KeyPad, 'saveKey', fullfile(fDir, 'key.mat'), 'keySS', c.opts.KeySS}];
+end
+end
+
+function writeDrone(file, dFiles, frames, withInstance)
+% The airframe as object definitions (ObjectBegin "s2r_drone_fNNNN" ... ObjectEnd), one per frame; a
+% per-frame render also places its one (ObjectInstance). Sequence and per-frame renders then build the
+% drone the same way and give the same bits (pbrt sequence mode adds the frame's instance itself).
+fid = fopen(file, 'w');
+for k = 1:numel(dFiles)
+    fprintf(fid, 'ObjectBegin "s2r_drone_f%04d"\n%sObjectEnd\n', frames(k), fileread(dFiles{k}));
+end
+if withInstance
+    fprintf(fid, 'ObjectInstance "s2r_drone_f%04d"\n', frames(1));
+end
+fclose(fid);
 end
 
 function thisR = sequenceRecipe(sceneDir, sceneName, lights, cam, up, to)

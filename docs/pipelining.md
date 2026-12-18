@@ -172,3 +172,54 @@ A separate review thread checked the code and the "is 2.1x the limit" question.
   processes' work.
 - So the whole-frame path stays at ~2.1x. 3 workers remain the default.
 - The remaining big lever is one pbrt process per sequence (a renderer patch).
+
+## One pbrt process per sequence (renderer patch 0011, 2026-12-18)
+
+The next lever above, done with the user's go-ahead. The user also approved rendering in world
+coordinates (2026-12-18), which the patch needs.
+
+**What it does.** `s2r.renderPayloadPoses` (new `'Sequence'`, default true) writes the scene once, with
+every frame's drone as an object definition, and writes a frames file: per frame an output EXR, the
+LookAt exactly as piWrite writes it, and the frame's drone object. `s2r.renderLocal(thisR, 'sequence',
+framesFile, 'onFrame', fn)` runs the gates once and starts one pbrt process (patch 0011,
+`PBRT_S2R_SEQUENCE`). pbrt parses the scene and builds its acceleration structures once. Per frame it
+rebuilds only the top-level instance BVH with that frame's drone, the camera, the film's output and the
+light bounds, then writes the EXR. MATLAB runs each frame's camera stage as soon as its EXR is written,
+in frame order, while pbrt renders the next frames. pbrt stops between frames on `work/STOP_SWEEP`.
+If MATLAB fails, it writes its own stop file and waits for pbrt to exit; pbrt is never killed.
+
+**World space everywhere.** Native renders now pass `--render-coord-sys world`, per-frame renders too,
+and the per-frame path now places the drone as an object instance as well. Per-frame and sequence
+renders therefore give the same bits. The g-buffer depth (P.*), used by keyframe reprojection, stays in
+camera coordinates. It changed by at most one fp16 step (0.0078 m at 10 m), and only on 0.5% of pixels.
+
+**Accuracy** (1300 worst-yaw drone job, mean of 3 frames, sensor DN; sensor noise uses the same RNG
+stream in every run, so differences come from the radiance):
+
+| comparison | mean DN diff | RMS DN diff | exposure |
+|---|---|---|---|
+| sequence vs per-frame (both world) | 0 | 0 (all images identical) | identical |
+| sequence vs old production (camera-world, flat drone) | +0.0001 | 0.67 | +5e-5 |
+| sequence vs 61-wavelength reference (build_nir_s2r, world) | 0.0000 | 0.41 | -2e-6 |
+| old production vs 61-wavelength reference | -0.0001 | 0.68 | -5e-5 |
+| noise floor: K16 world, pbrt --seed 2 vs default | -0.0003 | 2.75 | +6e-5 |
+
+At pbrt level, over 5 frames, every channel matched the per-frame render bit for bit. The new build
+without sequence mode matched production bit for bit. Band means of world vs camera-world differ by
+at most 5.5e-4, against a seed-noise floor of 8e-4. Over the full 61-frame job against the old
+production sweep: mean diff -0.0002 DN, RMS 0.63 DN. Renderer check: CLOSE (0.041%).
+
+**Speed** (full 61-frame jobs, cap 1,146,880, drone on; the whole run including scene writing, white
+reference and lint):
+
+| setting | s/frame | notes |
+|---|---|---|
+| per-frame, 3 workers (2026-12-17 sweep) | 7.7 | GPU 46% busy |
+| sequence, 1 worker | 4.76 | about 4.3 in steady state; pbrt 3.2 s render + 1.2 s EXR write per frame |
+| sequence, 2 workers, 3 jobs | 4.79 | includes 265 s with one job measured alone; steady state about 4.8, GPU 98% busy |
+
+Sequences fill the GPU from one process. A second process time-slices the GPU and gains nothing, so
+use `run_sweep.ps1 -Workers 1` with sequences. VRAM stays flat over a sequence (8.47 GiB, as one frame).
+
+**Next lever, not done:** write each EXR on a background thread while pbrt renders the next frame
+(about 1.2 s of the 4.4 s per frame).

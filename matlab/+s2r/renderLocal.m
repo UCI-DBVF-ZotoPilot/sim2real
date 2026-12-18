@@ -1,4 +1,4 @@
-function exrFile = renderLocal(thisR)
+function exrFile = renderLocal(thisR, opts)
 % s2r.renderLocal - the render step of ISET3d's local render, for native Windows.
 %
 % ISET3d's local render (docker/@isetdocker/render.m, "Running locally") mounts the Windows
@@ -25,7 +25,26 @@ function exrFile = renderLocal(thisR)
 % There is deliberately no timeout or kill: never terminate a GPU pbrt (see RESUME.md).
 % Timing: one "[timing]" line per call (lint, host/GPU preflight, pbrt, sampler stop). With
 % S2R_PBRT_PROFILE=1, pbrt also writes --stats and a verbose log to renderings/<name>_pbrt.log.
+%
+% World space (user 2026-12-18): native renders use pbrt's world rendering space
+% (--render-coord-sys world) instead of its camera-world default. Geometry then does not depend on
+% the camera, which sequence mode needs; per-frame renders use it too so that both paths give the
+% same bits. The g-buffer depth (P.*) stays in camera coordinates.
+%
+% Sequence mode (opts.sequence = frames file, pbrt patch 0011 / PBRT_S2R_SEQUENCE): one pbrt process
+% renders every frame of the frames file from this one written scene (camera LookAt and the frame's
+% drone object differ per frame). The gates run once, as for a frame. pbrt runs in the background and
+% opts.onFrame(k, exr) is called here, in frame order, as soon as frame k's EXR is complete, so the
+% camera stages overlap the next frames' rendering. pbrt stops between frames when work/STOP_SWEEP or
+% opts.stopFile exists; if onFrame errors, this creates a stop file of its own and waits for pbrt to
+% exit (never killed) before rethrowing. Returns the frames-file path.
 
+arguments
+    thisR
+    opts.sequence char = ''     % frames file: one pbrt process for the whole sequence (see above)
+    opts.onFrame = []           % sequence: @(k, exrFile) per finished frame, in order
+    opts.stopFile char = ''     % sequence: an extra stop file (beside work/STOP_SWEEP)
+end
 persistent lintCache                                      % see S2R_LINT_CACHE below
 tPhase = struct(); t0 = tic;
 concurrent = false; gate = struct('exclusive', false);
@@ -42,6 +61,12 @@ for c = cfg.pbrt(:)'
     if isempty(exe) && isfile(c.exe), exe = c.exe; bands = c.bands; end
 end
 if strcmpi(exe, 'docker') || ~isfile(exe), exe = ''; end
+if ~isempty(opts.sequence) && ~hasSequenceMode(exe)
+    % an exe without patch 0011 would render only the scene's own camera: skip pbrt and return no frames;
+    % the caller then renders per frame
+    fprintf('[render] %s has no sequence mode (patch 0011); rendering per frame\n', exe);
+    exrFile = opts.sequence; return
+end
 if ~isempty(exe)
     dev = lower(getenv('PBRT_DEVICE'));
     if isempty(dev)
@@ -110,7 +135,11 @@ if ~isempty(exe)
     maxPbrt = str2double(getenv('S2R_MAX_PBRT'));
     concurrent = ~isnan(maxPbrt) && maxPbrt > 1;
     if concurrent
-    gate = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt, strcmp(dev, 'gpu'));
+    % a sequence is its own reservation kind, its estimate rounded up to 0.25 GiB: the drone definitions
+    % (one per frame) move the estimate a little with the frame count, not the measured peak (2026-12-18)
+    gBase = base; gNeed = need;
+    if ~isempty(opts.sequence), gBase = [base '_seq']; gNeed = ceil(need * 4) / 4; end
+    gate = concurrentGate(here, sceneDir, gBase, exe, maxSamples, gNeed, maxPbrt, strcmp(dev, 'gpu'));
     ledgerDone = onCleanup(@() deleteIfThere(gate.entry));      % after pbrt exits, or on any error
     mem = gate.mem;
     tPhase.gate = toc(t0); t0 = tic;
@@ -148,9 +177,14 @@ if ~isempty(exe)
     % run from the scene folder: the scene includes geometry by relative path. NO timeout and no
     % kill path: terminating pbrt mid-GPU-render wedged the NVIDIA driver on 2026-12-06. Frames are
     % kept short by the lint's time budget so that waiting for one is always acceptable.
+    devFlag = sprintf('%s--render-coord-sys world ', devFlag);   % world space (header)
     cmd = sprintf('cd /d "%s" && set PBRT_MAX_SAMPLES=%d&& "%s" %s--outfile "%s" "%s.pbrt"', ...
         sceneDir, maxSamples, exe, devFlag, exrFile, base);
+    if ~isempty(opts.sequence)
+        cmd = sprintf('"%s" %s"%s.pbrt"', exe, devFlag, base);  % outputs: the frames file
+    end
 else
+    if ~isempty(opts.sequence), error('s2r.renderLocal: sequence mode needs the native pbrt.exe'); end
     image = getpref('ISETDocker', 'dockerImage');
     if strcmpi(getpref('ISETDocker', 'device'), 'gpu')
         gpu = sprintf('--gpus device=%s ', getpref('ISETDocker', 'deviceID'));
@@ -181,7 +215,12 @@ elseif sampling
     system(sprintf('start "" /b cmd /c "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 500 > "%s""', vfile));
 end
 t = tic;
-[status, out] = system(cmd);
+if isempty(opts.sequence)
+    [status, out] = system(cmd);
+else
+    [status, out] = runSequence(cmd, sceneDir, base, maxSamples, opts);
+    exrFile = opts.sequence;
+end
 el = toc(t); tPhase.pbrt = el; t0 = tic;
 fprintf('[render] pbrt finished in %.1f s (status %d)\n', el, status);
 w = regexp(out, '\[sim2real\][^\n]*', 'match', 'once'); if ~isempty(w), fprintf('[render] %s\n', w); end
@@ -258,7 +297,7 @@ function g = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt
 % runs alone.
 ledger = fullfile(s2r.paths().work, 'gpu_ledger');
 if ~isfolder(fullfile(ledger, 'measured')), mkdir(fullfile(ledger, 'measured')); end
-kind = regexprep(base, '_w\d+(?=(_whiteref)?$)', '');
+kind = regexprep(base, '_w\d+(?=(_whiteref|_seq)?$)', '');
 g.key = sprintf('%s|%s|%d|%.2f', exe, kind, maxSamples, need);
 md = java.security.MessageDigest.getInstance('SHA-256');
 md.update(typecast(uint8(unicode2native(g.key, 'UTF-8')), 'int8'));
@@ -280,4 +319,81 @@ end
 
 function deleteIfThere(f)
 if isfile(f), delete(f); end
+end
+
+function [status, out] = runSequence(pbrtCmd, sceneDir, base, maxSamples, opts)
+% pbrt sequence mode in the background (a batch file, so its exit code is kept), the frames handed to
+% opts.onFrame as their '[s2r-seq] frame k/n <exr>' lines appear in pbrt's log.
+rd = fullfile(sceneDir, 'renderings');
+logf = fullfile(rd, [base '_seq.log']); statf = fullfile(rd, [base '_seq.status']);
+ownStop = fullfile(rd, [base '_seq.stop']);
+cellfun(@deleteIfThere, {logf, statf, ownStop});
+stops = s2r.paths().stopFile;
+if ~isempty(opts.stopFile), stops = [stops ';' opts.stopFile]; end
+stops = [stops ';' ownStop];
+bat = fullfile(rd, [base '_seq.cmd']);
+fid = fopen(bat, 'w');
+fprintf(fid, '@echo off\r\ncd /d "%s"\r\nset PBRT_MAX_SAMPLES=%d\r\nset PBRT_S2R_SEQUENCE=%s\r\nset PBRT_S2R_STOP_FILE=%s\r\n', ...
+    sceneDir, maxSamples, opts.sequence, stops);
+fprintf(fid, '%s > "%s" 2>&1\r\necho %%ERRORLEVEL%% > "%s"\r\n', pbrtCmd, logf, statf);
+fclose(fid);
+fprintf('[render] sequence: %s (frames %s)\n', pbrtCmd, opts.sequence);
+system(sprintf('start "" /b cmd /c "%s"', bat));
+% on any exit from here before pbrt is done (error, Ctrl-C): stop it between frames and wait for it, so
+% the caller's ledger entry outlives the render. Never kill it.
+guard = onCleanup(@() stopAndWait(ownStop, statf));
+nDone = 0; err = [];
+while true
+    finished = isfile(statf);
+    txt = ''; if isfile(logf), txt = fileread(logf); end
+    tok = regexp(txt, '\[s2r-seq\] frame (\d+)/\d+ (\S+) object', 'tokens');
+    for j = nDone + 1:numel(tok)
+        k = str2double(tok{j}{1});
+        nDone = j;
+        if isempty(err) && ~isempty(opts.onFrame)
+            try
+                opts.onFrame(k, tok{j}{2});
+            catch e
+                err = e;                                % stop pbrt between frames, never kill it
+                fid = fopen(ownStop, 'w'); fclose(fid);
+                fprintf('[render] sequence: frame %d failed after pbrt (%s); stopping pbrt after its current frame\n', ...
+                    k, e.message);
+            end
+        end
+    end
+    if finished, break; end
+    pause(0.2);
+end
+status = NaN;
+for j = 1:50                                    % the status file may still be being written
+    pause(0.2);
+    status = str2double(strtrim(fileread(statf)));
+    if ~isnan(status), break; end
+end
+out = fileread(logf);
+w = regexp(out, '\[s2r-seq\] (done|stop)[^\n]*', 'match');
+for j = 1:numel(w), fprintf('[render] %s\n', strtrim(w{j})); end
+clear guard
+deleteIfThere(ownStop);
+if ~isempty(err), rethrow(err); end
+end
+
+function stopAndWait(stopf, statf)
+if isfile(statf), return; end
+fid = fopen(stopf, 'w'); if fid > 0, fclose(fid); end
+fprintf('[render] sequence: waiting for pbrt to finish its current frame and stop\n');
+while ~isfile(statf), pause(0.5); end
+end
+
+function ok = hasSequenceMode(exe)
+% true when the exe was built with pbrt patch 0011 (it holds the PBRT_S2R_SEQUENCE variable name)
+persistent cache
+if isempty(cache), cache = containers.Map(); end
+ok = false; if isempty(exe) || ~isfile(exe), return; end
+d = dir(exe); key = sprintf('%s|%d|%f', exe, d.bytes, d.datenum);
+if ~isKey(cache, key)
+    fid = fopen(exe, 'r'); bytes = fread(fid, Inf, '*uint8')'; fclose(fid);
+    cache(key) = ~isempty(strfind(bytes, uint8('PBRT_S2R_SEQUENCE'))); %#ok<STREMP>
+end
+ok = cache(key);
 end
