@@ -99,8 +99,8 @@ toolchain), with the user doing only the sign-ins. How to run it: [`CLAUDE_PROJE
    `payload_vision` and the pinned OpenCV; pbrt through
    [`../renderer/SETUP_WINDOWS_GPU.md`](../renderer/SETUP_WINDOWS_GPU.md); `config/sim2real.local.json`;
    K16 environment). Two updates to that file:
-   - The pbrt tree check is `git rev-parse HEAD^{tree}` = **`6a0d5da96061546ecf203517d6ab2ed6218148b2`**
-     (it was `30c879a` before 2026-12-15).
+   - The pbrt tree check is `git rev-parse HEAD^{tree}` = **`9b82980d91413ea464d48a9bd1146c8bdd4b0de3`**
+     (`6a0d5da` before patch 0011 on 2026-12-18, `30c879a` before 2026-12-15).
    - Its section 1 shows `git@github.com:` clone URLs. The HTTPS URLs above are fine too.
 5. **Safety:** [`HANDOFF_test_render.md`](HANDOFF_test_render.md) section 3 and the GPU rules in
    `CLAUDE.md`:

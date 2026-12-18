@@ -3,8 +3,9 @@
 The renderer is pbrt-v4 as forked by ISET (`scienstanford/pbrt-v4` @ db02147, Apache-2.0),
 plus the commits in [`patches/`](patches/):
 - 0001 is the upstream mmp/pbrt-v4 b3428aa MSVC fix, by its original author;
-- 0002-0010 are our changes (0009: the build script takes machine paths from `S2R_*` variables;
-  0010: null-terminate the embedded OptiX PTX, a latent upstream bug that broke a rebuild on 2026-12-15).
+- 0002-0011 are our changes (0009: the build script takes machine paths from `S2R_*` variables;
+  0010: null-terminate the embedded OptiX PTX, a latent upstream bug that broke a rebuild on 2026-12-15;
+  0011: sequence mode, one pbrt process for many frames of one scene, `PBRT_S2R_SEQUENCE`).
 
 Our code lives in its own files, under `src/pbrt/sim2real/`. The upstream files only call
 into it, and each call is marked `sim2real:`. The patches add a README in that folder with
@@ -20,7 +21,7 @@ git clone https://github.com/scienstanford/pbrt-v4.git --recursive
 cd pbrt-v4
 git switch -c sim2real db02147
 git am <path to sim2real>\renderer\pbrt-win\patches\*.patch
-git rev-parse HEAD^{tree}     # must print 6a0d5da96061546ecf203517d6ab2ed6218148b2
+git rev-parse HEAD^{tree}     # must print 9b82980d91413ea464d48a9bd1146c8bdd4b0de3
 sim2real\build_win_gpu_cu129_nir.cmd build_nir_k16 16   # production: 61-band film, 16 wavelengths per ray
 sim2real\build_win_gpu_cu129_nir.cmd                    # -> build_nir\pbrt.exe (61 per ray, the original)
 ```

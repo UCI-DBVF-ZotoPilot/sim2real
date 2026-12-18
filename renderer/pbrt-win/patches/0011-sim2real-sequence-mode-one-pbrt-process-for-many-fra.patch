@@ -1,0 +1,782 @@
+From f9b620b5ddfd5c73af46bddd668d23152c24b50a Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 23:24:53 -0800
+Subject: [PATCH] sim2real: sequence mode, one pbrt process for many frames of
+ one scene
+
+PBRT_S2R_SEQUENCE=<frames file> (one line per frame: output EXR, LookAt, object name)
+parses the scene and builds its acceleration structures once, then per frame rebuilds
+only the top-level IAS with the frame's object definition added as an identity
+instance, rebuilds the camera exactly as the parser does, resets the g-buffer film and
+its camera-dependent output transform, redoes the light bounds and light sampler, and
+writes the frame. PBRT_S2R_STOP_FILE stops between frames. Needs
+--render-coord-sys world.
+
+Checked: each frame equals the one-frame render of the same scene with the object
+instanced, bit for bit (5 grass frames, all channels); without PBRT_S2R_SEQUENCE the
+build equals the previous one bit for bit. Grass frame 8.9 s -> 4.4 s, VRAM flat.
+---
+ CMakeLists.txt                    |   1 +
+ src/pbrt/film.cpp                 |  12 ++
+ src/pbrt/film.h                   |   6 +
+ src/pbrt/gpu/aggregate.cpp        |  82 +++++++++++-
+ src/pbrt/gpu/aggregate.h          |  22 +++-
+ src/pbrt/scene.cpp                |   9 ++
+ src/pbrt/sim2real/README.md       |   1 +
+ src/pbrt/sim2real/sequence.cpp    | 208 ++++++++++++++++++++++++++++++
+ src/pbrt/sim2real/sequence.h      |  80 ++++++++++++
+ src/pbrt/wavefront/integrator.cpp |  49 +++++++
+ src/pbrt/wavefront/integrator.h   |   7 +
+ src/pbrt/wavefront/wavefront.cpp  |  50 +++++++
+ 12 files changed, 524 insertions(+), 3 deletions(-)
+ create mode 100644 src/pbrt/sim2real/sequence.cpp
+ create mode 100644 src/pbrt/sim2real/sequence.h
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 09a08bf..c799e50 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -537,6 +537,7 @@ set (PBRT_SOURCE
+   # sim2real additions (src/pbrt/sim2real/README.md)
+   src/pbrt/sim2real/device_film.cpp
+   src/pbrt/sim2real/queue_cap.cpp
++  src/pbrt/sim2real/sequence.cpp
+   src/pbrt/sim2real/spectral_basis.cpp
+   src/pbrt/interaction.cpp
+   src/pbrt/lights.cpp
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index e102932..cf4af27 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -1061,6 +1061,18 @@ std::string GBufferFilm::ToString() const {
+                         maxComponentValue, writeFP16);
+ }
+ 
++// sim2real: sequence mode (sim2real/sequence.h); mirrors Create() below
++void GBufferFilm::S2RSetSequenceFrame(const std::string &fn,
++                                      const CameraTransform &cameraTransform) {
++    if (!HasExtension(fn, "exr"))
++        ErrorExit("%s: EXR is the only format supported by the GBufferFilm.", fn);
++    filename = fn;
++    if (applyInverse)  // "coordinatesystem" "camera"
++        outputFromRender = cameraTransform.RenderFromCamera();
++    else  // "world"
++        outputFromRender = AnimatedTransform(cameraTransform.WorldFromRender());
++}
++
+ GBufferFilm *GBufferFilm::Create(const ParameterDictionary &parameters,
+                                  Float exposureTime,
+                                  const CameraTransform &cameraTransform, Filter filter,
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 73b1d55..743eb12 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -337,6 +337,12 @@ class GBufferFilm : public FilmBase {
+                                const RGBColorSpace *colorSpace, const FileLoc *loc,
+                                Allocator alloc);
+ 
++    // sim2real: sequence mode (sim2real/sequence.h). Sets the output file and the
++    // camera-dependent output transform for the next frame, as Create() sets them.
++    // Host only, with the GPU idle.
++    void S2RSetSequenceFrame(const std::string &filename,
++                             const CameraTransform &cameraTransform);
++
+     PBRT_CPU_GPU
+     void AddSample(Point2i pFilm, SampledSpectrum L, const SampledWavelengths &lambda,
+                    const VisibleSurface *visibleSurface, Float weight);
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index 0c6ee6c..f3334b6 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -9,6 +9,7 @@
+ #include <pbrt/lights.h>
+ #include <pbrt/materials.h>
+ #include <pbrt/scene.h>
++#include <pbrt/sim2real/sequence.h>  // sim2real: sequence mode
+ #include <pbrt/textures.h>
+ #include <pbrt/util/error.h>
+ #include <pbrt/util/file.h>
+@@ -105,7 +106,7 @@ STAT_MEMORY_COUNTER("Memory/Acceleration structures", gpuBVHBytes);
+ 
+ OptixTraversableHandle OptiXAggregate::buildOptixBVH(
+     OptixDeviceContext optixContext, const std::vector<OptixBuildInput> &buildInputs,
+-    ThreadLocal<cudaStream_t> &threadCUDAStreams) {
++    ThreadLocal<cudaStream_t> &threadCUDAStreams, void **asBufferOut) {
+     if (buildInputs.empty())
+         return {};
+ 
+@@ -153,6 +154,8 @@ OptixTraversableHandle OptiXAggregate::buildOptixBVH(
+     if (compactedSize >= blasBufferSizes.outputSizeInBytes) {
+         // No need to compact...
+         gpuBVHBytes += blasBufferSizes.outputSizeInBytes;
++        if (asBufferOut)  // sim2real
++            *asBufferOut = outputBuffer;
+     } else {
+         // Compact the acceleration structure
+         gpuBVHBytes += compactedSize;
+@@ -166,6 +169,8 @@ OptixTraversableHandle OptiXAggregate::buildOptixBVH(
+         CUDA_CHECK(cudaStreamSynchronize(buildStream));
+ 
+         CUDA_CHECK(cudaFree(outputBuffer));
++        if (asBufferOut)  // sim2real
++            *asBufferOut = asBuffer;
+     }
+ 
+     CUDA_CHECK(cudaFree(compactedSizePtr));
+@@ -1613,6 +1618,21 @@ OptiXAggregate::OptiXAggregate(
+     });
+     LOG_VERBOSE("Finished creating OptixInstances");
+ 
++    // sim2real: sequence mode keeps what each frame's top-level IAS starts from
++    if (sim2real::SequenceMode()) {
++        s2rBaseInstances = iasInstances;
++        s2rBaseBounds = bounds;
++        for (const auto &def : instanceMap) {
++            S2RInstanceDef d;
++            for (int i = 0; i < 3; ++i) {
++                d.handles[i] = def.second.handles[i];
++                d.sbtOffsets[i] = def.second.sbtOffsets[i];
++            }
++            d.bounds = def.second.bounds;
++            s2rDefs[def.first] = d;
++        }
++    }
++
+     ///////////////////////////////////////////////////////////////////////////
+     // Build the top-level IAS
+     LOG_VERBOSE("Starting to build top-level IAS");
+@@ -1622,7 +1642,8 @@ OptiXAggregate::OptiXAggregate(
+     buildInput.instanceArray.instances = instanceDevicePtr;
+     buildInput.instanceArray.numInstances = iasInstances.size();
+ 
+-    rootTraversable = buildOptixBVH(optixContext, {buildInput}, threadCUDAStreams);
++    rootTraversable = buildOptixBVH(optixContext, {buildInput}, threadCUDAStreams,
++                                    &s2rRootBuffer);  // sim2real
+ 
+     CUDA_CHECK(cudaFree((void *)instanceDevicePtr));
+     LOG_VERBOSE("Finished building top-level IAS");
+@@ -1846,4 +1867,61 @@ void OptiXAggregate::IntersectOneRandom(
+     cudaEventRecord(events.second);
+ }
+ 
++// sim2real: sequence mode (sim2real/sequence.h). The frame's object is added exactly as
++// the constructor adds an instance use with an identity transform at the end of the scene.
++void OptiXAggregate::S2RSetFrameInstance(const std::string &objectName) {
++    // "-": no object this frame (the scene as it is)
++    S2RInstanceDef none;
++    auto iter = s2rDefs.find(objectName);
++    if (objectName != "-" && iter == s2rDefs.end())
++        ErrorExit("%s: sequence frame object not defined (ObjectBegin).", objectName);
++    const S2RInstanceDef &in = objectName == "-" ? none : iter->second;
++
++    std::vector<OptixInstance> iasInstances = s2rBaseInstances;
++    Bounds3f newBounds = s2rBaseBounds;
++    if (!in.bounds.IsDegenerate()) {
++        Transform renderFromInstance;  // identity
++        newBounds = Union(newBounds, renderFromInstance(in.bounds));
++        SquareMatrix<4> m = renderFromInstance.GetMatrix();
++        for (int i = 0; i < 3; ++i) {
++            if (!in.handles[i])
++                continue;
++            OptixInstance optixInstance = {};
++            for (int j = 0; j < 3; ++j)
++                for (int k = 0; k < 4; ++k)
++                    optixInstance.transform[4 * j + k] = m[j][k];
++            optixInstance.visibilityMask = 255;
++            optixInstance.sbtOffset = in.sbtOffsets[i];
++            optixInstance.flags = OPTIX_INSTANCE_FLAG_NONE;
++            optixInstance.traversableHandle = in.handles[i];
++            iasInstances.push_back(optixInstance);
++        }
++    }
++
++    CUDA_CHECK(cudaDeviceSynchronize());
++    OptixBuildInput buildInput = {};
++    buildInput.type = OPTIX_BUILD_INPUT_TYPE_INSTANCES;
++    CUdeviceptr instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
++    buildInput.instanceArray.instances = instanceDevicePtr;
++    buildInput.instanceArray.numInstances = iasInstances.size();
++
++    // One stream for all frames (called from the main thread only)
++    static ThreadLocal<cudaStream_t> threadCUDAStreams([]() {
++        cudaStream_t stream;
++        cudaStreamCreate(&stream);
++        return stream;
++    });
++    void *newRootBuffer = nullptr;
++    OptixTraversableHandle newRoot =
++        buildOptixBVH(optixContext, {buildInput}, threadCUDAStreams, &newRootBuffer);
++    CUDA_CHECK(cudaFree((void *)instanceDevicePtr));
++    CUDA_CHECK(cudaDeviceSynchronize());
++
++    if (s2rRootBuffer)
++        CUDA_CHECK(cudaFree(s2rRootBuffer));
++    s2rRootBuffer = newRootBuffer;
++    rootTraversable = newRoot;
++    bounds = newBounds;
++}
++
+ }  // namespace pbrt
+diff --git a/src/pbrt/gpu/aggregate.h b/src/pbrt/gpu/aggregate.h
+index 17162d2..3f24c29 100644
+--- a/src/pbrt/gpu/aggregate.h
++++ b/src/pbrt/gpu/aggregate.h
+@@ -129,7 +129,8 @@ class OptiXAggregate : public WavefrontAggregate {
+ 
+     static OptixTraversableHandle buildOptixBVH(
+         OptixDeviceContext optixContext, const std::vector<OptixBuildInput> &buildInputs,
+-        ThreadLocal<cudaStream_t> &threadCUDAStreams);
++        ThreadLocal<cudaStream_t> &threadCUDAStreams,
++        void **asBufferOut = nullptr);  // sim2real: the BVH's buffer, to free it later
+ 
+     CUDATrackedMemoryResource *memoryResource;
+     std::mutex boundsMutex;
+@@ -156,6 +157,25 @@ class OptiXAggregate : public WavefrontAggregate {
+     OptixShaderBindingTable intersectSBT = {}, shadowSBT = {}, shadowTrSBT = {};
+     OptixShaderBindingTable randomHitSBT = {};
+     OptixTraversableHandle rootTraversable = {};
++
++    // sim2real: sequence mode (sim2real/sequence.h). The top-level instances and bounds
++    // without any frame object, and every instance definition's BVHs, so that each frame
++    // can rebuild the top-level IAS with its own object added.
++    struct S2RInstanceDef {
++        OptixTraversableHandle handles[3] = {};
++        int sbtOffsets[3] = {-1, -1, -1};
++        Bounds3f bounds;
++    };
++    std::vector<OptixInstance> s2rBaseInstances;
++    Bounds3f s2rBaseBounds;
++    std::map<std::string, S2RInstanceDef> s2rDefs;
++    void *s2rRootBuffer = nullptr;
++
++  public:
++    // sim2real: sequence mode. Rebuilds the top-level IAS as the scene's plus one instance,
++    // with an identity transform, of the named object definition; updates Bounds().
++    // Host only, with the GPU idle.
++    void S2RSetFrameInstance(const std::string &objectName);
+ };
+ 
+ }  // namespace pbrt
+diff --git a/src/pbrt/scene.cpp b/src/pbrt/scene.cpp
+index aad4a17..ef555a7 100644
+--- a/src/pbrt/scene.cpp
++++ b/src/pbrt/scene.cpp
+@@ -13,6 +13,7 @@
+ #include <pbrt/options.h>
+ #include <pbrt/paramdict.h>
+ #include <pbrt/shapes.h>
++#include <pbrt/sim2real/sequence.h>  // sim2real: sequence mode
+ #include <pbrt/util/args.h>
+ #include <pbrt/util/check.h>
+ #include <pbrt/util/color.h>
+@@ -142,6 +143,10 @@ void BasicSceneBuilder::Camera(const std::string &name, ParsedParameterVector pa
+ 
+     VERIFY_OPTIONS("Camera");
+ 
++    sim2real::SequenceNoteCamera(graphicsState.ctm[0], graphicsState.ctm[1],
++                                 graphicsState.transformStartTime,
++                                 graphicsState.transformEndTime);  // sim2real
++
+     TransformSet cameraFromWorld = graphicsState.ctm;
+     TransformSet worldFromCamera = Inverse(graphicsState.ctm);
+     namedCoordinateSystems["camera"] = Inverse(cameraFromWorld);
+@@ -598,6 +603,8 @@ void BasicSceneBuilder::Scale(Float sx, Float sy, Float sz, FileLoc loc) {
+ 
+ void BasicSceneBuilder::LookAt(Float ex, Float ey, Float ez, Float lx, Float ly, Float lz,
+                                Float ux, Float uy, Float uz, FileLoc loc) {
++    const Float s2rArgs[9] = {ex, ey, ez, lx, ly, lz, ux, uy, uz};  // sim2real
++    sim2real::SequenceNoteLookAt(graphicsState.ctm[0], s2rArgs);   // sim2real
+     class Transform lookAt =
+         pbrt::LookAt(Point3f(ex, ey, ez), Point3f(lx, ly, lz), Vector3f(ux, uy, uz));
+     graphicsState.ForActiveTransforms([=](auto t) { return t * lookAt; });
+@@ -739,6 +746,8 @@ void BasicSceneBuilder::AreaLightSource(const std::string &name,
+ void BasicScene::SetOptions(SceneEntity filter, SceneEntity film,
+                             CameraSceneEntity camera, SceneEntity sampler,
+                             SceneEntity integ, SceneEntity accel) {
++    sim2real::SequenceKeepEntities(camera, film);  // sim2real: sequence mode
++
+     // Store information for specified integrator and accelerator
+     filmColorSpace = film.parameters.ColorSpace();
+     integrator = integ;
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index 364ed49..eec0961 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -24,6 +24,7 @@ git remotes have their push URLs disabled.
+ | g-buffer film pixels in plain device memory for non-interactive GPU renders (managed memory is slow on Windows): pbrt 65 s → 46 s per grass frame | `device_film.h/.cpp` | film.h (pixel storage, `PixelAt`), film.cpp (allocation, read-back) |
+ | register cap for CUDA kernels as a cache option, `PBRT_CUDA_MAXRREGCOUNT` (default 128 as upstream; the NIR build script sets 255: 46.1 s → 40.2 s per grass frame, kernels spill 61-band spectra to local memory) | | CMakeLists.txt |
+ | wavelengths per ray apart from film bands: `PBRT_S2R_LAMBDA_PER_RAY` (1-61, default 61 = unchanged). Rays carry that many stratified wavelengths over 395-1005 nm, the g-buffer film still writes 61 bands, each normalised by its expected hit count (upstream's `SpectralFilm` does the same binning). Build: `build_win_gpu_cu129_nir.cmd <folder> <K>` | `spectral_range.h` (`NFilmBands`, `NSpectrumSamples`) | util/spectrum.h (`NFilmBands` for the 31-band build), film.h (pixel band arrays, `LambdaToBucket`), film.cpp (band loops, normalisation), sim2real/queue_cap.cpp (report) |
++| sequence mode: one process renders many frames of one scene (`PBRT_S2R_SEQUENCE=<frames file>`: per frame an output EXR, a LookAt and one object definition added as an instance; `PBRT_S2R_STOP_FILE` stops between frames). The scene is parsed and its BVHs built once; per frame the top-level IAS is rebuilt (ms), and the camera, film output, light bounds and light sampler are redone as at start-up. Needs `--render-coord-sys world`. Each frame equals the one-frame render of the same scene with that object instanced, bit for bit: grass frame 8.9 s -> 4.4 s | `sequence.h/.cpp` | scene.cpp (LookAt, Camera, SetOptions), gpu/aggregate.cpp/h (keep base instances, `S2RSetFrameInstance`, IAS buffer out-parameter), film.cpp/h (`GBufferFilm::S2RSetSequenceFrame`), wavefront/integrator.cpp/h (`S2RBeginFrame`, lights kept), wavefront/wavefront.cpp (frame loop), CMakeLists.txt (source list) |
+ 
+ ## Build (Windows)
+ 
+diff --git a/src/pbrt/sim2real/sequence.cpp b/src/pbrt/sim2real/sequence.cpp
+new file mode 100644
+index 0000000..6417a7b
+--- /dev/null
++++ b/src/pbrt/sim2real/sequence.cpp
+@@ -0,0 +1,208 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++
++#include <pbrt/sim2real/sequence.h>
++
++#include <pbrt/cameras.h>
++#include <pbrt/options.h>
++#include <pbrt/scene.h>
++#include <pbrt/util/error.h>
++#include <pbrt/util/file.h>
++#include <pbrt/util/print.h>
++
++#include <cstdlib>
++#include <memory>
++#include <mutex>
++#include <sstream>
++
++namespace pbrt {
++namespace sim2real {
++
++namespace {
++
++struct SequenceState {
++    bool loaded = false;
++    std::vector<SequenceFrame> frames;
++
++    int nLookAt = 0;
++    bool cameraSeen = false;
++    Transform ctmBeforeLookAt;
++    Float baseLookAt[9] = {};
++    Float startTime = 0, endTime = 1;
++
++    std::unique_ptr<CameraSceneEntity> camera;
++
++    std::vector<Light> lights;
++    std::string lightSamplerName;
++};
++
++SequenceState &State() {
++    static SequenceState s;
++    return s;
++}
++
++std::mutex loadMutex;
++
++}  // namespace
++
++bool SequenceMode() {
++    const char *p = getenv("PBRT_S2R_SEQUENCE");
++    return p && *p;
++}
++
++const std::vector<SequenceFrame> &SequenceFrames() {
++    std::lock_guard<std::mutex> lock(loadMutex);
++    SequenceState &s = State();
++    if (s.loaded)
++        return s.frames;
++    s.loaded = true;
++    if (!SequenceMode())
++        return s.frames;
++    std::string path = getenv("PBRT_S2R_SEQUENCE");
++    if (!FileExists(path))
++        ErrorExit("PBRT_S2R_SEQUENCE: %s: file not found.", path);
++    std::istringstream in(ReadFileContents(path));
++    std::string line;
++    int lineNo = 0;
++    while (std::getline(in, line)) {
++        ++lineNo;
++        if (!line.empty() && line.back() == '\r')
++            line.pop_back();
++        size_t first = line.find_first_not_of(" \t");
++        if (first == std::string::npos || line[first] == '#')
++            continue;
++        std::istringstream ls(line);
++        SequenceFrame f;
++        ls >> f.outFile;
++        for (int i = 0; i < 9; ++i) {
++            // Correctly rounded straight to Float, as the scene parser does (no
++            // double-then-float rounding).
++            std::string tok;
++            char *end = nullptr;
++            if (ls >> tok) {
++                if (sizeof(Float) == sizeof(float))
++                    f.lookAt[i] = Float(std::strtof(tok.c_str(), &end));
++                else
++                    f.lookAt[i] = Float(std::strtod(tok.c_str(), &end));
++            }
++            if (tok.empty() || end != tok.c_str() + tok.size())
++                ErrorExit("PBRT_S2R_SEQUENCE: %s:%d: expected <out.exr> <9 LookAt numbers> "
++                          "<object name>.",
++                          path, lineNo);
++        }
++        std::string extra;
++        if (!(ls >> f.object) || (ls >> extra))
++            ErrorExit("PBRT_S2R_SEQUENCE: %s:%d: expected <out.exr> <9 LookAt numbers> "
++                      "<object name>.",
++                      path, lineNo);
++        s.frames.push_back(f);
++    }
++    if (s.frames.empty())
++        ErrorExit("PBRT_S2R_SEQUENCE: %s: no frames.", path);
++    return s.frames;
++}
++
++bool SequenceStopRequested() {
++    const char *p = getenv("PBRT_S2R_STOP_FILE");
++    if (!p || !*p)
++        return false;
++    // one or more paths, separated by ';'
++    std::string list = p;
++    size_t start = 0;
++    while (start <= list.size()) {
++        size_t end = list.find(';', start);
++        if (end == std::string::npos)
++            end = list.size();
++        std::string f = list.substr(start, end - start);
++        if (!f.empty() && FileExists(f))
++            return true;
++        start = end + 1;
++    }
++    return false;
++}
++
++void SequenceNoteLookAt(const Transform &ctmBefore, const Float args[9]) {
++    if (!SequenceMode())
++        return;
++    SequenceState &s = State();
++    if (s.cameraSeen)
++        return;  // a LookAt in the world block does not concern the camera
++    ++s.nLookAt;
++    s.ctmBeforeLookAt = ctmBefore;
++    for (int i = 0; i < 9; ++i)
++        s.baseLookAt[i] = args[i];
++}
++
++static Transform FrameCTM(const Float a[9]) {
++    // As BasicSceneBuilder::LookAt: ctm = ctm * LookAt(...)
++    return State().ctmBeforeLookAt * pbrt::LookAt(Point3f(a[0], a[1], a[2]),
++                                                  Point3f(a[3], a[4], a[5]),
++                                                  Vector3f(a[6], a[7], a[8]));
++}
++
++void SequenceNoteCamera(const Transform &ctm0, const Transform &ctm1, Float startTime,
++                        Float endTime) {
++    if (!SequenceMode())
++        return;
++    SequenceState &s = State();
++    s.cameraSeen = true;
++    if (Options->renderingSpace != RenderingCoordinateSystem::World)
++        ErrorExit("PBRT_S2R_SEQUENCE needs world-space rendering: add "
++                  "--render-coord-sys world.");
++    if (s.nLookAt != 1)
++        ErrorExit("PBRT_S2R_SEQUENCE needs exactly one LookAt before Camera (found %d).",
++                  s.nLookAt);
++    if (ctm0 != ctm1)
++        ErrorExit("PBRT_S2R_SEQUENCE: animated camera transforms are not supported.");
++    if (FrameCTM(s.baseLookAt) != ctm0)
++        ErrorExit("PBRT_S2R_SEQUENCE: the camera transform must be <transforms> LookAt "
++                  "with nothing between LookAt and Camera.");
++    s.startTime = startTime;
++    s.endTime = endTime;
++}
++
++void SequenceKeepEntities(const CameraSceneEntity &camera, const SceneEntity &film) {
++    if (!SequenceMode())
++        return;
++    if (!State().cameraSeen)
++        ErrorExit("PBRT_S2R_SEQUENCE: no Camera directive.");
++    if (!camera.medium.empty())
++        ErrorExit("PBRT_S2R_SEQUENCE: a camera medium is not supported.");
++    if (film.name != "gbuffer")
++        ErrorExit("PBRT_S2R_SEQUENCE needs the \"gbuffer\" film (got \"%s\").",
++                  std::string(film.name));
++    State().camera = std::make_unique<CameraSceneEntity>(camera);
++}
++
++CameraTransform SequenceCameraTransform(const SequenceFrame &frame) {
++    // As BasicSceneBuilder::Camera
++    SequenceState &s = State();
++    Transform ctm = FrameCTM(frame.lookAt);
++    Transform worldFromCamera = Inverse(ctm);
++    return CameraTransform(AnimatedTransform(worldFromCamera, s.startTime,
++                                             worldFromCamera, s.endTime));
++}
++
++const CameraSceneEntity &SequenceCamera() {
++    if (!State().camera)
++        ErrorExit("PBRT_S2R_SEQUENCE: scene camera not recorded.");
++    return *State().camera;
++}
++
++void SequenceKeepLights(const pstd::vector<Light> &lights, const std::string &samplerName) {
++    if (!SequenceMode())
++        return;
++    SequenceState &s = State();
++    s.lights.assign(lights.begin(), lights.end());
++    s.lightSamplerName = samplerName;
++}
++
++const std::vector<Light> &SequenceLights() {
++    return State().lights;
++}
++
++const std::string &SequenceLightSamplerName() {
++    return State().lightSamplerName;
++}
++
++}  // namespace sim2real
++}  // namespace pbrt
+diff --git a/src/pbrt/sim2real/sequence.h b/src/pbrt/sim2real/sequence.h
+new file mode 100644
+index 0000000..eb958ad
+--- /dev/null
++++ b/src/pbrt/sim2real/sequence.h
+@@ -0,0 +1,80 @@
++// sim2real addition, not part of pbrt-v4. See src/pbrt/sim2real/README.md.
++//
++// Sequence mode: one pbrt process renders many frames of one scene. The scene is parsed and
++// its acceleration structures are built once; each frame then changes only the camera pose
++// (a LookAt) and which one of the scene's object definitions (ObjectBegin) is added as one
++// instance with an identity transform (the drone airframe, whose pose and props differ per
++// frame). Each frame is written to its own EXR.
++//
++// Enabled by the environment variable PBRT_S2R_SEQUENCE=<frames file>. Each non-empty line
++// of that file that does not start with '#' is one frame:
++//     <output .exr> <ex ey ez  lx ly lz  ux uy uz> <object name>
++// The output path must not contain spaces; object "-" adds nothing (the scene as it is). The
++// nine numbers are LookAt's arguments; the camera's transform is rebuilt exactly as the parser
++// builds it: CTM = (CTM before the scene's one LookAt) * LookAt(frame). Requires
++// --render-coord-sys world (geometry is then independent of the camera), a GPU render and a
++// "gbuffer" film.
++//
++// PBRT_S2R_STOP_FILE=<path>[;<path>...]: if one of those files exists before a frame starts,
++// the sequence ends cleanly after the frames already written.
++//
++// Each frame should equal a one-frame render of the same scene with the frame's LookAt and an
++// "ObjectInstance" of its object at the end of the world block (with
++// --render-coord-sys world).
++
++#ifndef PBRT_SIM2REAL_SEQUENCE_H
++#define PBRT_SIM2REAL_SEQUENCE_H
++
++#include <pbrt/pbrt.h>
++
++#include <pbrt/base/light.h>
++#include <pbrt/util/pstd.h>
++#include <pbrt/util/transform.h>
++
++#include <string>
++#include <vector>
++
++namespace pbrt {
++
++struct CameraSceneEntity;
++struct SceneEntity;
++class CameraTransform;
++
++namespace sim2real {
++
++struct SequenceFrame {
++    std::string outFile;
++    Float lookAt[9];
++    std::string object;
++};
++
++// True when PBRT_S2R_SEQUENCE is set.
++bool SequenceMode();
++
++// The frames (read on first call; fatal error on a malformed file).
++const std::vector<SequenceFrame> &SequenceFrames();
++
++// True when PBRT_S2R_STOP_FILE names a file that exists.
++bool SequenceStopRequested();
++
++// Parser hooks (no-ops unless SequenceMode()).
++void SequenceNoteLookAt(const Transform &ctmBefore, const Float args[9]);
++void SequenceNoteCamera(const Transform &ctm0, const Transform &ctm1, Float startTime,
++                        Float endTime);
++void SequenceKeepEntities(const CameraSceneEntity &camera, const SceneEntity &film);
++
++// The frame's camera transform, built as the parser builds the scene's.
++CameraTransform SequenceCameraTransform(const SequenceFrame &frame);
++// The scene's camera directive (name, parameters, medium, location).
++const CameraSceneEntity &SequenceCamera();
++
++// Integrator hooks: the scene's lights and light sampler name, kept so that each frame can
++// redo the per-scene light setup (the scene bounds change with the frame's object).
++void SequenceKeepLights(const pstd::vector<Light> &lights, const std::string &samplerName);
++const std::vector<Light> &SequenceLights();
++const std::string &SequenceLightSamplerName();
++
++}  // namespace sim2real
++}  // namespace pbrt
++
++#endif  // PBRT_SIM2REAL_SEQUENCE_H
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index aaaa13a..ae9ff8d 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <pbrt/wavefront/integrator.h>
+ #include <pbrt/sim2real/queue_cap.h>  // sim2real: PBRT_MAX_SAMPLES
++#include <pbrt/sim2real/sequence.h>   // sim2real: sequence mode
+ 
+ #include <pbrt/base/medium.h>
+ #include <pbrt/cameras.h>
+@@ -186,6 +187,7 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+         lightSamplerName = "uniform";
+     lightSampler = LightSampler::Create(lightSamplerName, allLights, alloc);
+     LOG_VERBOSE("Finished creating light sampler");
++    sim2real::SequenceKeepLights(allLights, lightSamplerName);  // sim2real
+ 
+     if (scene.integrator.name != "path" && scene.integrator.name != "volpath")
+         Warning(&scene.integrator.loc,
+@@ -495,6 +497,53 @@ Float WavefrontPathIntegrator::Render() {
+     return seconds;
+ }
+ 
++// sim2real: sequence mode (sim2real/sequence.h). Redoes, for one frame, the camera- and
++// bounds-dependent steps of the constructor and of BasicScene::SetOptions, in their order.
++void WavefrontPathIntegrator::S2RBeginFrame(const sim2real::SequenceFrame &frame) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    if (!Options->useGPU)
++        ErrorExit("PBRT_S2R_SEQUENCE needs --gpu.");
++    GPUWait();
++    OptiXAggregate *optixAggregate = dynamic_cast<OptiXAggregate *>(aggregate);
++    CHECK(optixAggregate);
++    optixAggregate->S2RSetFrameInstance(frame.object);
++#else
++    ErrorExit("PBRT_S2R_SEQUENCE needs a GPU build.");
++#endif
++    Allocator alloc(memoryResource);
++
++    // Film: output file and camera-dependent output transform (Film::Create)
++    CameraTransform cameraTransform = sim2real::SequenceCameraTransform(frame);
++    GBufferFilm *gbuffer = film.CastOrNullptr<GBufferFilm>();
++    if (!gbuffer)
++        ErrorExit("PBRT_S2R_SEQUENCE needs the \"gbuffer\" film.");
++    gbuffer->S2RSetSequenceFrame(frame.outFile, cameraTransform);
++
++    // Camera (BasicScene::SetOptions' camera job)
++    const CameraSceneEntity &cam = sim2real::SequenceCamera();
++    camera = Camera::Create(cam.name, cam.parameters, Medium(), cameraTransform, film,
++                            &cam.loc, alloc);
++
++    // Lights: scene bounds now include the frame's object
++    const std::vector<Light> &allLights = sim2real::SequenceLights();
++    for (Light light : allLights)
++        light.Preprocess(aggregate->Bounds());
++    lightSampler = LightSampler::Create(sim2real::SequenceLightSamplerName(),
++                                        pstd::MakeConstSpan(allLights), alloc);
++
++    // Film pixels back to their initial all-zero state
++    Bounds2i pixelBounds = film.PixelBounds();
++    Vector2i resolution = pixelBounds.Diagonal();
++    ParallelFor(
++        "Reset pixels", resolution.x * resolution.y, PBRT_CPU_GPU_LAMBDA(int i) {
++            int x = i % resolution.x, y = i / resolution.x;
++            film.ResetPixel(pixelBounds.pMin + Vector2i(x, y));
++        });
++#ifdef PBRT_BUILD_GPU_RENDERER
++    GPUWait();
++#endif
++}
++
+ void WavefrontPathIntegrator::HandleEscapedRays() {
+     if (!escapedRayQueue)
+         return;
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index ac00aaa..7a85dbc 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -27,6 +27,9 @@ namespace pbrt {
+ 
+ class BasicScene;
+ class GUI;
++namespace sim2real {
++struct SequenceFrame;  // sim2real: sequence mode (sim2real/sequence.h)
++}
+ 
+ // WavefrontAggregate Definition
+ class WavefrontAggregate {
+@@ -59,6 +62,10 @@ class WavefrontPathIntegrator {
+     // WavefrontPathIntegrator Public Methods
+     Float Render();
+ 
++    // sim2real: sequence mode (sim2real/sequence.h). Sets up the next frame: its object,
++    // the lights' scene bounds and light sampler, the camera, film output and cleared pixels.
++    void S2RBeginFrame(const sim2real::SequenceFrame &frame);
++
+     void GenerateCameraRays(int y0, Transform movingFromcamera, int sampleIndex);
+     template <typename Sampler>
+     void GenerateCameraRays(int y0, Transform movingFromCamera, int sampleIndex);
+diff --git a/src/pbrt/wavefront/wavefront.cpp b/src/pbrt/wavefront/wavefront.cpp
+index 7482fdb..154766f 100644
+--- a/src/pbrt/wavefront/wavefront.cpp
++++ b/src/pbrt/wavefront/wavefront.cpp
+@@ -8,6 +8,11 @@
+ #include <pbrt/gpu/memory.h>
+ #endif  // PBRT_BUILD_GPU_RENDERER
+ #include <pbrt/wavefront/integrator.h>
++#include <pbrt/sim2real/sequence.h>  // sim2real: sequence mode
++#include <pbrt/util/print.h>
++#include <pbrt/util/progressreporter.h>  // Timer
++
++#include <cstdio>
+ 
+ namespace pbrt {
+ 
+@@ -38,6 +43,51 @@ void RenderWavefront(BasicScene &scene) {
+         integrator =
+             new WavefrontPathIntegrator(pstd::pmr::get_default_resource(), scene);
+ 
++    // sim2real: sequence mode, many frames from one scene (sim2real/sequence.h)
++    if (sim2real::SequenceMode()) {
++        const std::vector<sim2real::SequenceFrame> &frames = sim2real::SequenceFrames();
++        int nDone = 0;
++        Timer total;
++        for (const sim2real::SequenceFrame &frame : frames) {
++            if (sim2real::SequenceStopRequested()) {
++                Printf("[s2r-seq] stop file found: stopping after %d of %d frames\n",
++                       nDone, int(frames.size()));
++                break;
++            }
++            Timer frameTimer;
++            integrator->S2RBeginFrame(frame);
++            Float frameSeconds = integrator->Render();
++
++#ifdef PBRT_BUILD_GPU_RENDERER
++            std::vector<GPULogItem> logs = ReadGPULogs();
++            for (const auto &item : logs)
++                Log(item.level, item.file, item.line, item.message);
++#endif  // PBRT_BUILD_GPU_RENDERER
++
++            ImageMetadata metadata;
++            integrator->camera.InitMetadata(&metadata);
++            metadata.renderTimeSeconds = frameSeconds;
++            metadata.samplesPerPixel = integrator->sampler.SamplesPerPixel();
++            integrator->film.WriteImage(metadata);
++            ++nDone;
++            Printf("[s2r-seq] frame %d/%d %s object %s render %.3f s frame %.3f s total "
++                   "%.1f s\n",
++                   nDone, int(frames.size()), frame.outFile, frame.object, frameSeconds,
++                   frameTimer.ElapsedSeconds(), total.ElapsedSeconds());
++            std::fflush(stdout);
++        }
++        Printf("[s2r-seq] done %d/%d frames in %.1f s\n", nDone, int(frames.size()),
++               total.ElapsedSeconds());
++        if (Options->printStatistics) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++            ReportKernelStats();
++#endif
++            Printf("Wavefront integrator statistics:\n");
++            Printf("%s\n", integrator->stats->Print());
++        }
++        return;
++    }
++
+     ///////////////////////////////////////////////////////////////////////////
+     // Render!
+     Float seconds = integrator->Render();
+-- 
+2.56.1.windows.2
+

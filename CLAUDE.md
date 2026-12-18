@@ -44,8 +44,8 @@ Remotes: private repos in the UCI-DBVF-ZotoPilot GitHub org (remote name `dbvf`)
 
 ## Renderer (pbrt-v4, our build)
 
-- **Source:** ISET's fork at db02147 + `renderer/pbrt-win/patches/` (10 patches; applied, they give tree
-  `6a0d5da`). Our code is in `src/pbrt/sim2real/` of that tree; upstream files only carry `sim2real:` hooks.
+- **Source:** ISET's fork at db02147 + `renderer/pbrt-win/patches/` (11 patches; applied, they give tree
+  `9b82980`). Our code is in `src/pbrt/sim2real/` of that tree; upstream files only carry `sim2real:` hooks.
 - **Production build:** `build_nir_k16` (61 film bands, 16 wavelengths per ray), listed first in
   `config/sim2real.local.json`. Environment: `PBRT_DEVICE=gpu`, `PBRT_MAX_SAMPLES=327680`,
   `S2R_LINT_LAMBDA_PER_RAY=16`.

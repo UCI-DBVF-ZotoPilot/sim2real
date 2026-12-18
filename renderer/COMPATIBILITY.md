@@ -46,6 +46,10 @@ machine; re-check after any driver, toolkit or OS update.
   The production `build_nir_k16` still lacks 0010 and works only because a zero byte happens to follow the
   array; rebuild it before relying on it after any toolchain change.
 
+- 2026-12-18: patch 0011 (sequence mode), built on the desktop RTX 5090 (driver 621.47). Without
+  `PBRT_S2R_SEQUENCE` it matched the production `build_nir_k16` bit for bit. In sequence mode each frame
+  matched its one-frame render bit for bit. Renderer check: CLOSE (0.041%). No driver events.
+
 **Open risk and decision:** OptiX 8.0 on Blackwell is undocumented but field-proven for our feature
 set. Moving to OptiX 9.x would make every pair documented, but needs pbrt-side changes
 (`optixTrace` restrictions in callables) and its own small-first validation. Revisit this if any
