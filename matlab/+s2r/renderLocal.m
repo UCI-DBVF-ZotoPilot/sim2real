@@ -86,6 +86,12 @@ if ~isempty(exe)
     % budget, the card's VRAM - 3 GiB (user 2026-12-08), and then names the largest cap that fits,
     % which is used below. Env overrides.
     maxSamples = str2double(getenv('PBRT_MAX_SAMPLES')); if isnan(maxSamples), maxSamples = 1048576; end
+    % samples of every pixel in flight per wavefront pass (pbrt speed-next P-017, env
+    % PBRT_S2R_SAMPLES_IN_FLIGHT, inherited by pbrt): the queues hold K x the slots, so the lint
+    % estimate, its cache key and the launch-gate kind all carry K. Unset / 1: unchanged.
+    inFlight = str2double(getenv('PBRT_S2R_SAMPLES_IN_FLIGHT'));
+    if isnan(inFlight) || inFlight < 1, inFlight = 1; end
+    inFlight = round(inFlight);
     % Sequences (S2R_LINT_CACHE=1, set by s2r.renderPayloadPoses): frames differ only in the camera
     % LookAt, which changes neither the features nor the memory/time estimate the lint checks, so a
     % passed lint is reused while everything else (other scene files' names and sizes, the main file
@@ -99,20 +105,20 @@ if ~isempty(exe)
     if isempty(lintCache), lintCache = containers.Map(); end
     lintKey = '';
     if strcmp(getenv('S2R_LINT_CACHE'), '1')
-        lintKey = lintCacheKey(sceneDir, base, exe, bands, maxSamples);
+        lintKey = lintCacheKey(sceneDir, base, exe, bands, maxSamples * inFlight);  % K changes the estimate
     end
     if ~isempty(lintKey) && isKey(lintCache, lintKey)
         hit = lintCache(lintKey);
         st = 0; maxSamples = hit.maxSamples;
         out = sprintf('(reused: scene unchanged except the camera) %s', hit.out);
     else
-        [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
-            fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+        [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d --samples-in-flight %d', python, ...
+            fullfile(sceneDir, [base '.pbrt']), bands, maxSamples, inFlight));
         safe = sscanf(regexp(out, 'set PBRT_MAX_SAMPLES <= \d+', 'match', 'once'), 'set PBRT_MAX_SAMPLES <= %d');
         if st ~= 0 && ~isempty(safe) && isempty(getenv('PBRT_MAX_SAMPLES'))
             maxSamples = safe;                              % largest cap the lint accepts for this scene
-            [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d', python, ...
-                fullfile(sceneDir, [base '.pbrt']), bands, maxSamples));
+            [st, out] = system(sprintf('"%s" -m s2r.render.lint "%s" --bands %d --max-samples %d --samples-in-flight %d', python, ...
+                fullfile(sceneDir, [base '.pbrt']), bands, maxSamples, inFlight));
         end
         if st == 0 && ~isempty(lintKey)
             lintCache(lintKey) = struct('out', out, 'maxSamples', maxSamples);
@@ -145,7 +151,7 @@ if ~isempty(exe)
     % (one per frame) move the estimate a little with the frame count, not the measured peak (2026-12-18)
     gBase = base; gNeed = need;
     if ~isempty(opts.sequence), gBase = [base '_seq']; gNeed = ceil(need * 4) / 4; end
-    gate = concurrentGate(here, sceneDir, gBase, exe, maxSamples, gNeed, maxPbrt, strcmp(dev, 'gpu'));
+    gate = concurrentGate(here, sceneDir, gBase, exe, maxSamples, gNeed, maxPbrt, strcmp(dev, 'gpu'), inFlight);
     ledgerDone = onCleanup(@() deleteIfThere(gate.entry));      % after pbrt exits, or on any error
     mem = gate.mem;
     tPhase.gate = toc(t0); t0 = tic;
@@ -295,16 +301,18 @@ md.update(typecast(uint8(unicode2native(sprintf('%s|%s|%s|%d|%d', main, sig, exe
     'UTF-8')), 'int8'));
 key = sprintf('%02x', typecast(md.digest(), 'uint8'));
 end
-function g = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt, gpu)
+function g = concurrentGate(here, sceneDir, base, exe, maxSamples, need, maxPbrt, gpu, inFlight)
 % launch_gate.ps1 for one render: waits until it fits beside the renders in flight, then writes this
 % render's ledger entry (deleted by the caller after pbrt exits). The reservation kind is the exe, the
-% scene with the worker suffix removed (payload_grass_w2 -> payload_grass), the queue cap and the lint
-% estimate; its measured peak (work/gpu_ledger/measured/<hash>.json) is written the first time the kind
+% scene with the worker suffix removed (payload_grass_w2 -> payload_grass), the queue cap, the samples in
+% flight (only when > 1, so existing kinds keep their key) and the lint estimate; its measured peak
+% (work/gpu_ledger/measured/<hash>.json) is written the first time the kind
 % runs alone.
 ledger = fullfile(s2r.paths().work, 'gpu_ledger');
 if ~isfolder(fullfile(ledger, 'measured')), mkdir(fullfile(ledger, 'measured')); end
 kind = regexprep(base, '_w\d+(?=(_whiteref|_seq)?$)', '');
 g.key = sprintf('%s|%s|%d|%.2f', exe, kind, maxSamples, need);
+if inFlight > 1, g.key = sprintf('%s|k%d', g.key, inFlight); end   % K x the queues: its own measured peak
 md = java.security.MessageDigest.getInstance('SHA-256');
 md.update(typecast(uint8(unicode2native(g.key, 'UTF-8')), 'int8'));
 h = sprintf('%02x', typecast(md.digest(), 'uint8'));

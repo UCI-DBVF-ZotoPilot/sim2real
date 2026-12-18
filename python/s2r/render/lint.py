@@ -147,6 +147,10 @@ def main():
     ap.add_argument("--lambda-per-ray", type=int, default=int(os.environ.get("S2R_LINT_LAMBDA_PER_RAY", 0) or 0),
                     help="opt-in: wavelengths per ray of a K build (K_MODEL); 0 = the default per-band model "
                          "(env S2R_LINT_LAMBDA_PER_RAY)")
+    ap.add_argument("--samples-in-flight", type=int,
+                    default=int(os.environ.get("PBRT_S2R_SAMPLES_IN_FLIGHT", 1) or 1),
+                    help="samples of every pixel in flight per wavefront pass (pbrt speed-next P-017, env "
+                         "PBRT_S2R_SAMPLES_IN_FLIGHT): the queues hold this many times the slots")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     lo, hi = (395, 705) if a.bands == 31 else (395, 1005)
@@ -274,7 +278,8 @@ def main():
             per_slot = km["per_slot_b"]
             fixed += km["context_b"]
             kmodel = f"; K{a.lambda_per_ray} memory model (opt-in)"
-    slots = slots_for(a.max_samples)
+    k_in_flight = max(1, a.samples_in_flight)
+    slots = slots_for(a.max_samples) * k_in_flight  # P-017: K samples per pixel in flight = K x the slots
     est = slots * per_slot + fixed
     if a.vram_gb is None:
         a.vram_gb = card_vram_gib()
@@ -282,7 +287,7 @@ def main():
             a.vram_gb = 16.0
             warn.append("nvidia-smi did not answer: assuming a 16 GiB card")
     budget = (a.vram_gb - VRAM_RESERVE_GIB) * 2 ** 30
-    safe = int(max(65536, (budget - fixed) / per_slot) // 65536 * 65536)
+    safe = int(max(65536, (budget - fixed) / (per_slot * k_in_flight)) // 65536 * 65536)
     if est > budget:
         err.append(f"estimated GPU memory {est / 2**30:.1f} GiB exceeds the {budget / 2**30:.1f} GiB budget; "
                    f"set PBRT_MAX_SAMPLES <= {safe}")
@@ -292,7 +297,8 @@ def main():
     summary = (f"{a.scene.name}: {len(err)} errors, {len(warn)} warnings; film {film['x']}x{film['y']} @ {spp} spp; "
                f"{tris / 1e6:.2f} M unique tris, {sum(inst.values())} instances, textures {tex_bytes / 2**20:.0f} MiB; "
                f"{slots} queue slots; est. GPU memory {est / 2**30:.2f} GiB (budget {budget / 2**30:.1f}; "
-               f"safe PBRT_MAX_SAMPLES <= {safe}), est. time {t:.0f} s{kmodel}")
+               f"safe PBRT_MAX_SAMPLES <= {safe}), est. time {t:.0f} s{kmodel}"
+               + (f"; {k_in_flight} samples in flight" if k_in_flight > 1 else ""))
     for e in err:
         print("ERROR", e)
     for w in warn:
