@@ -131,10 +131,11 @@ spp; average per kernel launch):
 
 ## Camera stage: background steps (2026-12-19)
 
-In a sequence job (`s2r.renderPayloadPoses`, mono, no keyframes) four things run beside MATLAB's main
-thread (`s2r.frameAsync`): the next frame's EXR is read, the two PNGs are written, and one Python
-process encodes every frame's MJPEG. The camera stage itself (warp, blur, exposure, noise draws) stays
-on the main thread in frame order, so the numbers and the random stream are those of the in-line code.
+In a sequence job (`s2r.renderPayloadPoses`, mono, no keyframes) these things run beside MATLAB's main
+thread (`s2r.frameAsync`): the next frame's EXR is read, the two PNGs are written, one Python process
+encodes every frame's MJPEG, and the exposure search runs while the main thread starts the next frame
+(below). The rest of the camera stage (warp, blur, noise draws) stays on the main thread, and the noise
+draws stay in frame order, so the numbers and the random stream are those of the in-line code.
 `S2R_FRAME_ASYNC=0` runs every step in line. So does a MATLAB whose `backgroundPool` has fewer than
 three workers (a frame can keep three busy; the job's first `[sequence]` line prints the count).
 
@@ -179,5 +180,61 @@ pieces of work whose results `oiCompute(..., 'crop', true)` discards. `S2R_OPTIC
 (multi-band and mono), so an ISETCam update that changes `oiCompute` shows up there. G7 also parses every
 `.m` file under `matlab/`.
 
+**The exposure search beside the next frame.** With four or more background workers a frame runs in two
+halves (`s2r.twinRender(..., 'aeAsync', true)` returns after the first; `T.finish()` is the second):
+
+- first half, main thread: EXR data, warp, preview, blur, and the start of the exposure search. It draws
+  nothing from the random stream (regression case G7 requires that);
+- the search (`s2r.aeExposure`'s `'solve'`) runs on a background thread while the main thread does the
+  next frame's first half;
+- second half, main thread, in frame order: the exposure is taken, then `sensorCompute` with its noise
+  draws, FPN, tone curve, the DN PNG, `pose.json` and the MJPEG request. While MATLAB waits for pbrt, a
+  frame whose search has finished gets its second half at once (`s2r.renderLocal`'s `onIdle`).
+
+So frame k's noise is drawn after frame k-1's and before frame k+1's, as in line. The search's
+arithmetic is means over the image, so it rests on the same measured property as the band sums and is
+checked the same way, bit for bit:
+
+- every frame, the thread also returns the last power mean it evaluated (the one that certifies the
+  result) and the exposure it was taken at; the main thread takes that power mean again and compares;
+- on a job's first frame and every `S2R_AE_CHECK`-th (default 16) the main thread runs the bisection
+  too and compares the exposure, as it did before.
+
+On a difference, or if the background task fails, the main thread's value is used, a warning names the
+call, and the rest of the session searches on the main thread. The job's `[sequence] auto-exposure:`
+line counts the searches on a thread and the thread mismatches. `S2R_AE_ASYNC=0` turns it off. What
+the every-frame check cannot see is a thread that returns a wrong exposure with a right power mean on a
+frame without the full check; like the band sums, that would be a loss of bit-identity in the last
+place, not of accuracy. It pays only where pbrt renders a frame faster than the camera stage's 0.55 s
+(8 wavelengths, sun-only 64 spp: frames 32.8 s against 35.7 s for 61, at pbrt's pace).
+
 **White-reference reuse (`S2R_WREF_CACHE`, off unless set).** See `s2r.whiteReferenceScale`. A sweep
 that sets it must end as failed when its folder holds a `WREF_DIFFERS_*.txt` file.
+
+## Several jobs in one MATLAB session (`s2r.renderJobs`, 2026-12-19)
+
+`s2r.renderJobs({{args of job 1}, {args of job 2}, ...})`, or a text file with one argument list per
+line, runs `s2r.renderPayloadPoses` jobs one after another in one MATLAB. A sweep that starts MATLAB
+once per job pays 7 to 8 s per start and about 3 s of first-use work in each job. Measured on the
+61-frame job (sun-only 64 spp, uncompressed EXR): 55.6 s as a job of a session against 66.5 s as a
+process of its own.
+
+Each job gives the files it gives in a MATLAB of its own (five jobs in one session, every file of every
+frame compared). What makes that so:
+
+- before each job the random stream is set to `rng('default')`, which is the state MATLAB starts with
+  (`startup_sim2real` and ISETCam's start draw nothing: measured, not documented; if one of them ever
+  drew a number, a job's noise would be another draw of the same noise model, in both forms);
+- the running checks start again: each job's first frame and every 16th get the full checks;
+- every job's scenes are linted again. `s2r.renderPayloadPoses` sets a value of its own in
+  `S2R_LINT_CACHE` for the length of the call, and `s2r.renderLocal` reuses a passed lint only under
+  the same value, so a lint passed in one job is never reused in the next. The host and GPU preflights
+  are never reused in any case;
+- what stays from job to job is the same on every call: the empty scene and sensor templates,
+  calibration tables (read again when their file changes), keyframe files (loaded again when written
+  again), and the note that a pbrt.exe has sequence mode.
+
+The first job that fails ends the session: its error is printed, no later job starts, and MATLAB exits
+with a failure. `work/STOP_SWEEP` stops between frames and before the next job. With
+`'MinFreeCommitGiB'` the session waits before each job as `run_sweep.ps1` does. A check that found a
+difference keeps its safe path for the rest of the session, so later jobs run it too.
