@@ -13,6 +13,9 @@ Cases (inputs frozen in tests/regression/data, goldens in tests/regression/golde
   G6  s2r.eval.field on three frozen paint_base views: eval.json numbers and summary.md identical.
   G2  (--matlab) twinRender camera-only on a frozen radiance.exr with a fixed RNG: 2_sensor_dn.png and
       3_mjpeg.png byte-identical, exposure identical. Needs MATLAB + ISET3d; ~1-2 min.
+  G7  (--matlab, end of twin_case.m) every .m file under matlab/ parses (pcode), and s2r.twinOptics' short
+      path gives the same optical image struct and DN image as ISETCam's oiCompute (S2R_OPTICS=iset), for
+      the multi-band and the mono path. Its golden is the list of expected answers, not a recording.
 Never touches the GPU. Temporary output goes to tests/regression/_out (deleted at the start of each run).
 """
 import argparse
@@ -124,6 +127,11 @@ def g2():
             "twin/twin.json": json.loads((o / "twin.json").read_text())}
 
 
+def g7():
+    # written by twin_case.m after G2, in the same MATLAB session
+    return json.loads((OUT / "twin" / "checks.json").read_text())
+
+
 def diff(a, b, path=""):
     """List of differences between two JSON-like values (floats compared exactly: the code is deterministic)."""
     if type(a) is not type(b) and not (isinstance(a, (int, float)) and isinstance(b, (int, float))):
@@ -144,13 +152,13 @@ def diff(a, b, path=""):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=("record", "check"))
-    ap.add_argument("--matlab", action="store_true", help="also run G2 (camera model in MATLAB)")
+    ap.add_argument("--matlab", action="store_true", help="also run G2 and G7 (camera model in MATLAB)")
     a = ap.parse_args()
     for p in (OUT, REG_SCENE):
         if p.exists():
             shutil.rmtree(p)
     OUT.mkdir()
-    cases = {"G1": g1, "G3": g3, "G4": g4, "G5": g5, "G6": g6} | ({"G2": g2} if a.matlab else {})
+    cases = {"G1": g1, "G3": g3, "G4": g4, "G5": g5, "G6": g6} | ({"G2": g2, "G7": g7} if a.matlab else {})
     GOLD.mkdir(exist_ok=True)
     bad = 0
     for name, fn in cases.items():
