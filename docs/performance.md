@@ -128,3 +128,56 @@ spp; average per kernel launch):
 - **Host RAM (`host_preflight.ps1`):** free RAM and free commit charge must each be ≥ estimate + 4 GiB.
   With the default cap (1048576) the grass scene's estimate is 8.5 GiB, so it needs 12.5 GiB free; with
   `PBRT_MAX_SAMPLES=524288` it is 6.0 GiB (7.2 GiB measured peak) and needs 10 GiB free.
+
+## Camera stage: background steps (2026-12-19)
+
+In a sequence job (`s2r.renderPayloadPoses`, mono, no keyframes) four things run beside MATLAB's main
+thread (`s2r.frameAsync`): the next frame's EXR is read, the two PNGs are written, and one Python
+process encodes every frame's MJPEG. The camera stage itself (warp, blur, exposure, noise draws) stays
+on the main thread in frame order, so the numbers and the random stream are those of the in-line code.
+`S2R_FRAME_ASYNC=0` runs every step in line. So does a MATLAB whose `backgroundPool` has fewer than
+three workers (a frame can keep three busy; the job's first `[sequence]` line prints the count).
+
+**File order.** A frame's `3_mjpeg.png` marks it as done. Its MJPEG request is sent only after the
+frame's two PNGs have been written without error, in frame order, and the frame's EXR is deleted when
+that request is sent. A failed write stops the job at the next frame; that frame is not marked done and
+its EXR is still there. If another program still has an EXR open when it is to be deleted (seen once in
+125 frames, with Windows' real-time virus scanning on), the deletion is tried again at every later frame
+and for 3 s at the end of the sequence; a file that is still there is named in a `[frame]` line.
+
+**What the band sums rest on.** The reading thread also runs `s2r.readMonoEXR`'s band loop and returns
+S and the 61 band sums. S is built element by element, so its bits cannot depend on the thread. A sum's
+last bits depend on how MATLAB splits it over its computation threads, and this is the one place where
+the camera stage rests on a MEASURED property of the MATLAB release (R2026b), not a documented one:
+
+- the number of computation threads is one setting for the whole MATLAB process: `maxNumCompThreads`
+  reads the same on a background worker, and follows the main thread's when that is changed;
+- a sum's bits follow that setting and the data, not the thread that asks or the load beside it.
+  Measured: 0 of 26,352 sums differ in the planner's test and 0 of 63,318 in the validator's (quiet,
+  busy main thread, 24 readers at once, a saturated pool, a second MATLAB loading every core); with the
+  main thread set to 12 threads the worker's sums equal the main thread's 12-thread sums, and 42 of 61
+  differ from the 24-thread ones, so the test can see a difference;
+- MathWorks' pages on `backgroundPool` and `maxNumCompThreads` say nothing about it.
+
+So it is checked while it is used, bit for bit, and both checks stay on:
+
+- every frame, the thread hands over one band's plane (another band each frame) and the main thread
+  takes its sum again (a few milliseconds);
+- on a job's first frame and every `S2R_BAND_CHECK`-th (default 16; 1 = every frame) the main thread
+  runs the whole loop and compares S and all sums.
+
+On a difference the main thread's values are used, a warning names the frame, and the rest of the
+session sums on the main thread. Each job prints one `[sequence] band sums:` line with the counts.
+`S2R_BAND_ASYNC=0` turns the thread's loop off. If a check ever failed without being seen, a band sum
+would be off in its last place and the blur width with it by about one part in 1e16: a loss of
+bit-identity, not of accuracy. For the first production sweep set `S2R_BAND_CHECK=1` and
+`S2R_AE_CHECK=1`.
+
+**The blur's short path.** `s2r.twinOptics` runs ISETCam's own functions in ISETCam's order without two
+pieces of work whose results `oiCompute(..., 'crop', true)` discards. `S2R_OPTICS=iset` calls
+`oiCompute` itself. Regression case G7 requires both to give the same optical image struct and DN image
+(multi-band and mono), so an ISETCam update that changes `oiCompute` shows up there. G7 also parses every
+`.m` file under `matlab/`.
+
+**White-reference reuse (`S2R_WREF_CACHE`, off unless set).** See `s2r.whiteReferenceScale`. A sweep
+that sets it must end as failed when its folder holds a `WREF_DIFFERS_*.txt` file.
