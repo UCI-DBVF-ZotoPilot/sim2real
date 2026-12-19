@@ -394,15 +394,18 @@ to = cam + d * cam(3);
 end
 
 function K = loadKey(outDir, frame)
-% the last two keyframes stay in memory: consecutive warped frames share them
+% the last two keyframes stay in memory: consecutive warped frames share them (a file written again
+% since, by a later job of the same MATLAB session, is loaded again: size and date are compared)
 persistent cache
-if isempty(cache), cache = struct('file', {}, 'K', {}); end
+if isempty(cache), cache = struct('file', {}, 'K', {}, 'stamp', {}); end
 f = fullfile(outDir, sprintf('f%04d', frame), 'key.mat');
+d = dir(f); stamp = []; if isscalar(d), stamp = [d.bytes d.datenum]; end
 hit = find(strcmp({cache.file}, f), 1);
-if ~isempty(hit), K = cache(hit).K; return; end
+if ~isempty(hit) && isequal(cache(hit).stamp, stamp), K = cache(hit).K; return; end
+cache(hit) = [];
 K = load(f);
 if ~isfield(K, 'ss'), K.ss = 1; end                     % keys written before keySS
-cache =[cache(max(end, 1):end), struct('file', f, 'K', K)];   % keep the newest one plus this
+cache =[cache(max(end, 1):end), struct('file', f, 'K', K, 'stamp', stamp)];   % keep the newest one plus this
 end
 
 function writePose(fDir, T, i, cam, up, to, at, lift, g, opts, exposure_s, radianceScale, meta)
