@@ -136,6 +136,19 @@ oldLintCache = getenv('S2R_LINT_CACHE');
 setenv('S2R_LINT_CACHE', '1');
 restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 
+% Same-output speed-ups of the frame loop (2026-12-19, s2r.frameAsync): EXRs read ahead on a background
+% thread, the preview PNG written on one, the MJPEG stage in one Python process for the whole job. The
+% camera stage itself stays on the main thread in frame order (same numbers, same noise draws).
+% S2R_FRAME_ASYNC=0 runs every step in line as before.
+async = opts.Mono && ~strcmp(getenv('S2R_FRAME_ASYNC'), '0');
+if maxNumCompThreads ~= feature('numcores')
+    % sums and means round differently with another thread count (bandW, the exposure's power mean)
+    fprintf('[sequence] NOTE: maxNumCompThreads is %d on %d cores; the last bits of a frame depend on it\n', ...
+        maxNumCompThreads, feature('numcores'));
+end
+fprintf('[sequence] maxNumCompThreads %d; background steps %s\n', maxNumCompThreads, mat2str(async));
+endAsync = onCleanup(@() s2r.frameAsync('stop'));
+
 n = height(T);
 isKey = true(n, 1);
 if opts.KeyEvery > 0
@@ -151,7 +164,7 @@ order = [keyIdx; find(~isKey)];
 c = struct('T', T, 'at', at, 'zRing', zRing, 'outDir', outDir, 'opts', opts, 'isKey', isKey, 'order', order, ...
     'n', n, 'base', {base}, 'keyIdx', keyIdx, 'W', W, 'H', H, 'el', el, 'az', az, 'meta0lux', meta0lux, ...
     'lift', lift, 'g', g, 'radianceScale', radianceScale, 'sceneDir', sceneDir, 'sceneName', sceneName, ...
-    'lights', {lights});
+    'lights', {lights}, 'async', async);
 
 if opts.Sequence && ~isfile(p.stopFile) && ~strcmpi(getenv('PBRT_EXE'), 'docker') && ~strcmpi(getenv('PBRT_DEVICE'), 'cpu')
     todo = keyIdx(arrayfun(@(i) ~isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), keyIdx));
@@ -190,7 +203,13 @@ if opts.Sequence && ~isfile(p.stopFile) && ~strcmpi(getenv('PBRT_EXE'), 'docker'
             error('s2r.renderPayloadPoses: sequence LookAt text differs from piWrite''s: %s vs %s', written{1}, lookAtText(thisR));
         end
         fprintf('\n[sequence] one pbrt process for %d frames (%s)\n', numel(todo), framesFile);
-        s2r.renderLocal(thisR, 'sequence', framesFile, 'onFrame', @(k, exr) doFrame(c, todo(k), thisR, exr));
+        if async
+            s2r.renderLocal(thisR, 'sequence', framesFile, 'readAhead', true, ...
+                'onFrame', @(k, exr, pre) doFrame(c, todo(k), thisR, exr, pre));
+        else
+            s2r.renderLocal(thisR, 'sequence', framesFile, 'onFrame', @(k, exr) doFrame(c, todo(k), thisR, exr, []));
+        end
+        s2r.frameAsync('flush');                        % every 3_mjpeg.png is there before "done" is tested below
         if ~any(arrayfun(@(i) isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), todo)) && ~isfile(p.stopFile)
             warning('s2r.renderPayloadPoses: no frame came back from pbrt''s sequence mode (an exe without it?); rendering per frame');
         end
@@ -205,7 +224,7 @@ for i = order(:)'
     [cam, up, to, d] = cameraPose(T, i, at);
     dist = (cam(3) - zRing) / -d(3);                    % along the optical axis to the ring plane (h - zRing at nadir)
     if ~isfile(fullfile(outDir, name, '3_mjpeg.png'))
-        doFrame(c, i, [], '');
+        doFrame(c, i, [], '', []);
     else
         fprintf('[sequence] %s done, skipping\n', name);
     end
@@ -226,12 +245,18 @@ for i = order(:)'
         end
     end
 end
+s2r.frameAsync('finish');
+clear endAsync
 fprintf('[sequence] wrote %s\n', outDir);
 end
 
-function doFrame(c, i, thisR, exr)
+function doFrame(c, i, thisR, exr, pre)
 % One frame: pbrt (exr '': render it here; else the sequence's EXR, rendered from thisR's scene) or the
 % keyframe warp, then the camera stage and pose.json. Same steps and order as before sequence mode.
+% pre: the EXR's bands when s2r.renderLocal read them ahead ([] = read here). With c.async the preview
+% PNG is written on a background thread and the MJPEG stage answers later (s2r.frameAsync); the files
+% and their contents are the same, and 3_mjpeg.png still appears last.
+if c.async, s2r.frameAsync('drain'); end
 T = c.T; opts = c.opts; at = c.at; isKey = c.isKey; keyIdx = c.keyIdx; W = c.W; H = c.H; outDir = c.outDir;
 name = sprintf('f%04d', T.frame(i));
 fDir = fullfile(outDir, name);
@@ -256,7 +281,7 @@ else
 end
 if isKey(i)
     ra = renderArgs(c, i, fDir, dist);
-    R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr);
+    R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr, 'exrData', pre, 'previewAsync', c.async);
 else
     a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
     tw = tic;
@@ -271,7 +296,7 @@ else
     fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
         T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
     R = s2r.twinRender(thisR, fDir, c.base{:}, 'distance_m', dist, ...
-        'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
+        'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave), 'previewAsync', c.async);
     meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
 end
 meta.optics_image_scale = R.optics_image_scale;          % 1: geometry-neutral optics (absent = before 2026-12-14)
@@ -279,7 +304,12 @@ if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [c.el c.az c.meta0lux]; 
 if ~isempty(opts.Drone), meta.drone_include = dFile; end
 writePose(fDir, T, i, cam, up, to, at, c.lift, c.g, opts, R.exposure_s, c.radianceScale, meta);
 if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
-s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+if c.async
+    preview = []; if isfield(R, 'preview'), preview = R.preview; end
+    s2r.frameAsync('mjpeg', fullfile(fDir, '2_sensor_dn.png'), preview);
+else
+    s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+end
 if ~isempty(exr) && isfile(exr), delete(exr); end        % sequence EXRs: one per frame, ~110 MB each
 end
 

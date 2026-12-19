@@ -38,12 +38,17 @@ function exrFile = renderLocal(thisR, opts)
 % camera stages overlap the next frames' rendering. pbrt stops between frames when work/STOP_SWEEP or
 % opts.stopFile exists; if onFrame errors, this creates a stop file of its own and waits for pbrt to
 % exit (never killed) before rethrowing. Returns the frames-file path.
+% opts.readAhead (2026-12-19): each finished frame's EXR is read on a background thread as soon as pbrt
+% has closed it (s2r.frameAsync 'ahead'), usually while the previous frame is in the camera stage, and
+% onFrame is called as opts.onFrame(k, exr, pre) with the bands for s2r.readMonoEXR (pre = [] when the
+% read did not happen: onFrame then reads the file itself).
 
 arguments
     thisR
     opts.sequence char = ''     % frames file: one pbrt process for the whole sequence (see above)
     opts.onFrame = []           % sequence: @(k, exrFile) per finished frame, in order
     opts.stopFile char = ''     % sequence: an extra stop file (beside work/STOP_SWEEP)
+    opts.readAhead (1,1) logical = false   % sequence: read EXRs ahead; onFrame gets a third argument
 end
 persistent lintCache                                      % see S2R_LINT_CACHE below
 tPhase = struct(); t0 = tic;
@@ -365,6 +370,9 @@ system(sprintf('start "" /b cmd /c "%s"', bat));
 % the caller's ledger entry outlives the render. Never kill it.
 guard = onCleanup(@() stopAndWait(ownStop, statf));
 nDone = 0; err = [];
+ahead = [];                                     % readAhead: the background read of log line nDone + 1
+useAhead = opts.readAhead && ~isempty(opts.onFrame);
+if useAhead, ahead = s2r.frameAsync('ahead', logf, statf, 1); end
 while true
     finished = isfile(statf);
     txt = ''; if isfile(logf), txt = fileread(logf); end
@@ -374,7 +382,13 @@ while true
         nDone = j;
         if isempty(err) && ~isempty(opts.onFrame)
             try
-                opts.onFrame(k, tok{j}{2});
+                if useAhead
+                    mine = ahead;                       % this line's read; start the next line's now
+                    ahead = s2r.frameAsync('ahead', logf, statf, j + 1);
+                    opts.onFrame(k, tok{j}{2}, s2r.frameAsync('take', mine, tok{j}{2}));
+                else
+                    opts.onFrame(k, tok{j}{2});
+                end
             catch e
                 err = e;                                % stop pbrt between frames, never kill it
                 fid = fopen(ownStop, 'w'); fclose(fid);
@@ -384,8 +398,9 @@ while true
         end
     end
     if finished, break; end
-    pause(0.2);
+    pause(0.02);                                % (0.2 s until 2026-12-19: up to 0.2 s lost per frame when MATLAB waits for pbrt)
 end
+if ~isempty(ahead), cancel(ahead); end          % (it ends by itself once the status file exists)
 status = NaN;
 for j = 1:50                                    % the status file may still be being written
     pause(0.2);
