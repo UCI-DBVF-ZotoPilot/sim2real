@@ -39,6 +39,9 @@ arguments
     opts.monoIn struct = struct([])      % mono: skip the render; S (overscan grid), bandW, wave
     opts.keySS (1,1) double {mustBeInteger, mustBePositive} = 1   % saveKey: render at keySS x, spp / keySS^2
     opts.writeOnly (1,1) logical = false % sequences: only write the scene exactly as a render would (piWrite)
+    opts.exrData = []                    % mono: opts.exr's bands, already read (s2r.readMonoEXR 'read')
+    opts.previewAsync (1,1) logical = false  % mono: write 1_scene_radiance.png on a background thread; the
+                                             % caller must wait for T.preview (s2r.frameAsync 'mjpeg' does)
 end
 % writeOnly (s2r.renderPayloadPoses sequence mode): sets the render's spp, overscan resolution and fov,
 % writes the scene, restores the recipe and returns; the frames are then rendered by one pbrt process
@@ -117,7 +120,8 @@ end
 thisR.set('rays per pixel', opts.spp);
 if opts.mono && opts.meanLuminance <= 0 && ~isfinite(opts.maxWave)
     % mono, absolute radiance: band by band straight into the signal (s2r.readMonoEXR), no band cube
-    [Sm, bandW, wv0] = s2r.readMonoEXR(exr, opts.radianceScale);
+    [Sm, bandW, wv0] = s2r.readMonoEXR(exr, opts.radianceScale, opts.exrData);
+    opts.exrData = [];                                    % (275 MB: free it before the camera stage)
     if ~isempty(opts.saveKey)
         key = struct('S', single(Sm), 'Z', single(exrread(exr, Channels = "P.Z")), ...
             'from', thisR.get('from'), 'to', thisR.get('to'), 'up', thisR.get('up'), 'f', fRender * ss, ...
@@ -187,7 +191,7 @@ if opts.extraPad > 0                                      % back to the normal o
 end
 end
 
-M = load(fullfile(P.camera, 'distortion', sprintf('map_%dx%d.mat', W, H)));
+M = cached(fullfile(P.camera, 'distortion', sprintf('map_%dx%d.mat', W, H)), @load);
 if abs(M.Krender(1, 1) - fRender) > 0.01
     error('distortion map was made for f = %.2f px, render uses %.2f: rerun python -m s2r.camera.distortion', ...
         M.Krender(1, 1), fRender);
@@ -200,9 +204,13 @@ for k = 1:size(ph, 3)
 end
 scene = sceneSet(scene, 'photons', warped);
 scene = sceneSet(scene, 'fov', 2 * atand((W / 2) / fRender));   % ISETCam: horizontal fov
-if opts.mono
-    v = sort(warped(:)); v = max(v(ceil(0.995 * numel(v))), eps);   % 99.5th percentile -> white
-    imwrite(min(warped / v, 1), fullfile(outDir, '1_scene_radiance.png'));
+preview = [];
+if opts.mono && opts.previewAsync
+    % the preview feeds nothing downstream: sort, scale and PNG write go to a background thread (same
+    % pixels: element-wise operations and a sort, nothing whose bits depend on the thread)
+    preview = parfeval(backgroundPool, @previewPng, 0, warped, fullfile(outDir, '1_scene_radiance.png'));
+elseif opts.mono
+    previewPng(warped, fullfile(outDir, '1_scene_radiance.png'));
 else
     imwrite(sceneGet(scene, 'rgb'), fullfile(outDir, '1_scene_radiance.png'));
 end
@@ -210,16 +218,14 @@ end
 % Optics (s2r.twinOptics): blur only, no magnification (the warp above already set the geometry);
 % f/2.8 (Arducam datasheet), measured Gaussian blur at this distance:
 % sigma^2 = s0^2 + (G |1/z - 1/z_focus|)^2 (s2r.measure.edge_sharpness; extrapolated past 0.8 m).
-oi = oiCreate('psf');
-oi = oiSet(oi, 'wave', sceneGet(scene, 'wave'));
-ES = jsondecode(fileread(fullfile(P.camera, 'optics', 'edge_sharpness', 'summary.json')));
+ES = cached(fullfile(P.camera, 'optics', 'edge_sharpness', 'summary.json'), @(f) jsondecode(fileread(f)));
 z = max(opts.distance_m, 0.2);
 sigma_px = hypot(ES.s0_px, ES.G_px_m * abs(1 / z - 1 / ES.focus_m));
 % That blur was measured on an iPad (an LCD emits no NIR), i.e. at ~550 nm. Diffraction grows with
 % wavelength (Gaussian fit to the Airy core: sigma = 0.42 lambda N), so swap the 550 nm diffraction
 % term for each band's in quadrature. NIR focus shift of the lens is NOT modelled (prompt 02
 % measures it). docs/sensor/SPEC_AUDIT.md.
-wv = oiGet(oi, 'wave');
+wv = sceneGet(scene, 'wave');                             % (the bands s2r.twinOptics gives its optical image)
 kDiff = 0.42 * 2.8 / 3.0;                                 % px per um of wavelength (f/2.8, 3 um pixels)
 sigmaW = sqrt(max(sigma_px^2 + kDiff^2 * ((wv(:)' / 1000).^2 - 0.55^2), 0.01));
 if opts.mono                                              % one Gaussian: signal-weighted mean variance
@@ -247,7 +253,7 @@ if opts.toneCurve
     % flats reach by s = 62 (7.8 ms). PLACEHOLDER scale until the outdoor grey card: the model's
     % signal at the swing (full well) maps to s = 62. With the camera's AE (below) the frame's DN
     % does not depend on that scale; only exposure time and noise do.
-    TC = jsondecode(fileread(fullfile(P.camera, 'sensor', 'tone_curve.json')));
+    TC = cached(fullfile(P.camera, 'sensor', 'tone_curve.json'), @(f) jsondecode(fileread(f)));
     sClip = 62;
     sN = [TC.s_nodes(:); sClip]; zN = [TC.z_nodes(:); 243];
     blackDN = TC.black;
@@ -265,14 +271,9 @@ if isempty(opts.exposure_s)
         % hysteresis ~5%). Solve for t on the noise-free frame by bisection in log t.
         % AE meters the default-GAMMA output (measured at GAMMA 100 only; at GAMMA 500 the black level
         % alone is ~156 DN, above the target, so metering after GAMMA would drive t to 0)
-        zOf = @(t) interp1(sN, zN, min(rate(:) * t * sPerE, sClip), 'linear');
-        pm = @(t) mean(zOf(t) .^ opts.aePower) ^ (1 / opts.aePower);
-        lo = log(1e-7); hi = log(1);
-        for k = 1:50
-            mid = (lo + hi) / 2;
-            if pm(exp(mid)) < opts.aeTarget, lo = mid; else, hi = mid; end
-        end
-        opts.exposure_s = exp((lo + hi) / 2);
+        % s2r.aeExposure: that bisection (50 steps on [1e-7, 1] s), or the same result bit for bit from
+        % fewer full-frame evaluations
+        opts.exposure_s = s2r.aeExposure(rate, sN, zN, sPerE, sClip, opts.aePower, opts.aeTarget);
     else
         opts.exposure_s = 0.6 * sensorGet(sensor, 'pixel well capacity') / median(rate(:));
     end
@@ -283,7 +284,7 @@ sensor = sensorCompute(sensor, oi);
 % 2.1 DN rms, mostly column stripes (1.87 DN) and rows (0.80 DN). ISETCam's DSNU is i.i.d. per
 % pixel and has no row FPN, so the measured map is added here, in volts before quantization, and
 % not to pixels already at the swing (an ADC clips after the offset).
-F = load(fullfile(P.camera, 'sensor', 'dark_fpn.mat'), 'fpn_g000');
+F = cached(fullfile(P.camera, 'sensor', 'dark_fpn.mat'), @(f) load(f, 'fpn_g000'));
 fpn = double(F.fpn_g000);
 if ~isequal(size(fpn), [H W]), fpn = imresize(fpn, [H W], 'box'); end
 vs = sensorGet(sensor, 'pixel voltage swing');
@@ -310,6 +311,29 @@ fprintf('[twin] distance %.2f m: blur sigma %.2f px; scene mean %.0f cd/m2; expo
     z, sigma_px, sceneGet(scene, 'mean luminance'), 1000 * opts.exposure_s, mean(dn(:)), min(dn(:)), max(dn(:)));
 T = struct('scene', scene, 'oi', oi, 'sensor', sensor, 'dn', dn, 'sigma_px', sigma_px, ...
     'exposure_s', opts.exposure_s, 'exr', exr, 'optics_image_scale', imageScale);
+if ~isempty(preview), T.preview = preview; end            % previewAsync: the PNG write's future
+end
+
+function previewPng(warped, file)
+% mono preview: the warped signal, its 99.5th percentile as white
+v = sort(warped(:)); v = max(v(ceil(0.995 * numel(v))), eps);
+imwrite(min(warped / v, 1), file);
+end
+
+function x = cached(file, loader)
+% A calibration file's contents, loaded once per MATLAB session and again whenever the file changes
+% (size or date), instead of once per frame.
+persistent cache
+if isempty(cache), cache = containers.Map(); end
+d = dir(file);
+if isempty(d), error('s2r.twinRender: no %s', file); end
+stamp = [d.bytes d.datenum];
+if isKey(cache, file)
+    c = cache(file);
+    if isequal(c.stamp, stamp), x = c.x; return; end
+end
+x = loader(file);
+cache(file) = struct('stamp', stamp, 'x', x);
 end
 
 function S = boxDown(S, k)
