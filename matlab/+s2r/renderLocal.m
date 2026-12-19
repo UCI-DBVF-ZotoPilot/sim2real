@@ -49,6 +49,8 @@ arguments
     opts.onFrame = []           % sequence: @(k, exrFile) per finished frame, in order
     opts.stopFile char = ''     % sequence: an extra stop file (beside work/STOP_SWEEP)
     opts.readAhead (1,1) logical = false   % sequence: read EXRs ahead; onFrame gets a third argument
+    opts.onIdle = []            % sequence: @() called while this waits for pbrt's next frame (an error in it
+                                % is treated as onFrame's: pbrt is stopped between frames, never killed)
 end
 persistent lintCache                                      % see S2R_LINT_CACHE below
 tPhase = struct(); t0 = tic;
@@ -399,6 +401,15 @@ while true
         end
     end
     if finished, break; end
+    if isempty(err) && ~isempty(opts.onIdle)
+        try
+            opts.onIdle();
+        catch e
+            err = e;                                    % as a failed onFrame
+            fid = fopen(ownStop, 'w'); fclose(fid);
+            fprintf('[render] sequence: a frame failed after pbrt (%s); stopping pbrt after its current frame\n', e.message);
+        end
+    end
     pause(0.02);                                % (0.2 s until 2026-12-19: up to 0.2 s lost per frame when MATLAB waits for pbrt)
 end
 if ~isempty(ahead), cancel(ahead); end          % (it ends by itself once the status file exists)
