@@ -102,6 +102,14 @@ if ~isempty(exe)
     if ~isempty(kEnv) && ~strcmp(kEnv, '0') && ~contains(lower(exe), sprintf('_k%s', kEnv))
         error('s2r.renderLocal: S2R_LINT_LAMBDA_PER_RAY=%s but %s is not a _k%s build', kEnv, exe, kEnv);
     end
+    % 16 wavelengths per ray is the default K build. Any other K build (8: pbrt 12-15% faster, 1.44x the
+    % noise per band, same band sum) renders only when it is asked for by S2R_LINT_LAMBDA_PER_RAY, so a
+    % changed PBRT_EXE or config entry alone never changes the spectral sampling silently.
+    kExe = regexp(lower(exe), '_k(\d+)(?=[\\/_])', 'tokens');
+    if ~isempty(kExe) && ~strcmp(kExe{end}{1}, '16') && ~strcmp(kEnv, kExe{end}{1})
+        error('s2r.renderLocal: %s carries %s wavelengths per ray; set S2R_LINT_LAMBDA_PER_RAY=%s to ask for it', ...
+            exe, kExe{end}{1}, kExe{end}{1});
+    end
     if isempty(lintCache), lintCache = containers.Map(); end
     lintKey = '';
     if strcmp(getenv('S2R_LINT_CACHE'), '1')

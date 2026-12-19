@@ -56,7 +56,12 @@ VRAM_RESERVE_GIB = 3.0                     # user 2026-12-08: budget = the card'
 # points), so per slot is set to cover every point with >= 5 % margin: estimates 3.88 / 4.30 / 5.14 /
 # 7.67 GiB (+14 / +17 / +6 / +9 %). context = the remaining intercept minus this scene's `fixed`
 # term. Only calibrated K values are accepted.
-K_MODEL = {16: {"per_slot_b": 4800, "context_b": int(1.6 * 2 ** 30)}}
+# K = 8 (opt-in, 2026-12-18): nvidia-smi peaks on the RTX 5090 (0.4 GiB desktop included), speed-next P-023 K8
+# build, payload_grass_sq 1344x840, at 282240 / 376320 / 564480 / 1128960 slots and 2 x / 4 x 1128960 (samples
+# in flight): 4609 / 4629 / 5333 / 6203 / 7935 / 11419 MiB. Estimates 5.3 / 5.5 / 5.8 / 6.7 / 8.6 / 12.4 GiB, all
+# at least 5 % above the peak. The 16 entry is unchanged.
+K_MODEL = {16: {"per_slot_b": 4800, "context_b": int(1.6 * 2 ** 30)},
+           8: {"per_slot_b": 1800, "context_b": int(3.8 * 2 ** 30)}}
 
 
 def card_vram_gib():
