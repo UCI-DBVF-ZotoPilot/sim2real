@@ -13,8 +13,10 @@
 #      pbrt has not allocated yet is still counted.
 #   4. a kind never measured runs EXCLUSIVE: it waits for an empty ledger (a pending marker stops new
 #      admissions meanwhile), reserves the whole budget, and renderLocal records its peak.
-#   5. host: avail RAM >= need + 8 + outstanding, commit free >= need + 4 + outstanding, outstanding =
-#      sum over entries of max(0, est_e - pbrt private bytes)
+#   5. host: avail RAM >= H_new + 8 + outstanding, commit free >= H_new + 4 + outstanding, outstanding =
+#      sum over entries of max(0, H_e - that pbrt's private bytes). H = the kind's measured peak of pbrt's
+#      private bytes + 1.5 GiB (<RFile> host_gib, written by renderLocal), the lint estimate until then
+#      (user 2026-12-19: the estimate is of VRAM, 23.3 GiB for a render that holds 14.1 GiB of host memory)
 # Before the mutex: no NVIDIA driver / WHEA / Kernel-Power / BugCheck errors since boot (as gpu_preflight).
 # Waits (re-checking every 2 s) while it does not fit; FAIL only on driver trouble or after WaitMin minutes.
 # Prints progress lines, then "OK <used_MiB> <total_MiB> <reserved_GiB> <exclusive 0|1> <entry file>" or
@@ -36,6 +38,7 @@ try {
     function Read-JsonFile([string]$path) {
         try { Get-Content $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $null }
     }
+    . (Join-Path $PSScriptRoot 'find_pbrt.ps1')
     $pending = Join-Path $Ledger 'pending_exclusive.json'
     $mutex = New-Object System.Threading.Mutex($false, 'Local\s2r_launch_gate')
     $t0 = Get-Date; $lastWhy = ''
@@ -44,8 +47,12 @@ try {
         $why = $null
         try {
             # re-read every pass: another worker may have measured this kind while we waited
-            $R = $null
-            if (Test-Path $RFile) { $rj = Read-JsonFile $RFile; if ($rj -and $rj.r_gib) { $R = [double]$rj.r_gib } }
+            $R = $null; $hostNew = $NeedGiB
+            if (Test-Path $RFile) {
+                $rj = Read-JsonFile $RFile
+                if ($rj -and $rj.r_gib) { $R = [double]$rj.r_gib }
+                if ($rj -and $rj.host_gib) { $hostNew = [double]$rj.host_gib }
+            }
             $exclusive = ($null -eq $R)
             $procs = @(Get-CimInstance Win32_Process)
             $alive = @{}; foreach ($p in $procs) { $alive[[int]$p.ProcessId] = $p }
@@ -82,8 +89,9 @@ try {
                     $smi = (Get-Content $tmp | Select-Object -First 1) -split ',\s*'; Remove-Item $tmp   # not $r: PowerShell names ignore case ($R)
                     $used = [double]$smi[0]; $total = [double]$smi[1]
                 }
-                # each entry's pbrt: MATLAB -> cmd.exe -> pbrt.exe
-                $outVram = 0.0; $outHost = 0.0
+                # what an entry's pbrt already holds is in used / avail / commit: reserve only the rest
+                # ([math]::Max(0, x) with an integer 0 rounds x to a whole number in PowerShell: write 0.0)
+                $outVram = 0.0; $outHost = 0.0; $holds = @()
                 $ded = @{}
                 if ($entries.Count -and $Gpu) {
                     foreach ($s in (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples) {
@@ -91,18 +99,19 @@ try {
                     }
                 }
                 foreach ($e in $entries) {
-                    $cmds = @($procs | Where-Object { $_.ParentProcessId -eq [int]$e.matlab_pid -and $_.Name -eq 'cmd.exe' } | ForEach-Object { [int]$_.ProcessId })
-                    $pb = @($procs | Where-Object { $_.Name -eq 'pbrt.exe' -and $cmds -contains [int]$_.ParentProcessId })
+                    $pb = @(Find-Pbrt $procs ([int]$e.matlab_pid) ([string]$e.scene))
                     $d = 0.0; $priv = 0.0
                     foreach ($q in $pb) {
                         if ($ded.ContainsKey([int]$q.ProcessId)) { $d += $ded[[int]$q.ProcessId] }
                         $priv += [double]$q.PrivatePageCount / 1GB
                     }
-                    $outVram += [math]::Max(0, [double]$e.r_gib - $d)
-                    $outHost += [math]::Max(0, [double]$e.est_gib - $priv)
+                    $outVram += [math]::Max(0.0, [double]$e.r_gib - $d)
+                    $hostE = if ($e.host_gib) { [double]$e.host_gib } else { [double]$e.est_gib }
+                    $outHost += [math]::Max(0.0, $hostE - $priv)
+                    $holds += '{0} holds {1:N1} VRAM, {2:N1} host' -f $e.scene, $d, $priv
                 }
                 $budget = $total / 1024 - $reserveGiB
-                $rNew = if ($exclusive) { [math]::Max(0, $budget - $used / 1024) } else { $R }
+                $rNew = if ($exclusive) { [math]::Max(0.0, $budget - $used / 1024) } else { $R }
                 $usedG = $used / 1024
                 if ($Gpu -and -not $exclusive -and (($usedG + $outVram + $rNew) -gt $budget -or ($usedG + $rNew) -gt $budget)) {
                     $why = "waiting: VRAM {0:N1} used + {1:N1} reserved + {2:N1} new > {3:N1} GiB" -f $usedG, $outVram, $rNew, $budget
@@ -114,20 +123,21 @@ try {
                 }
                 $os = Get-CimInstance Win32_OperatingSystem
                 $avail = $os.FreePhysicalMemory / 1MB; $commit = $os.FreeVirtualMemory / 1MB
-                if (-not $why -and $avail -lt ($NeedGiB + 8 + $outHost)) {
-                    $why = "waiting: host RAM {0:N1} GiB available < {1:N1} need + 8 + {2:N1} reserved" -f $avail, $NeedGiB, $outHost
+                if (-not $why -and $avail -lt ($hostNew + 8 + $outHost)) {
+                    $why = "waiting: host RAM {0:N1} GiB available < {1:N1} need + 8 + {2:N1} reserved" -f $avail, $hostNew, $outHost
                 }
-                if (-not $why -and $commit -lt ($NeedGiB + 4 + $outHost)) {
-                    $why = "waiting: commit {0:N1} GiB free < {1:N1} need + 4 + {2:N1} reserved" -f $commit, $NeedGiB, $outHost
+                if (-not $why -and $commit -lt ($hostNew + 4 + $outHost)) {
+                    $why = "waiting: commit {0:N1} GiB free < {1:N1} need + 4 + {2:N1} reserved" -f $commit, $hostNew, $outHost
                 }
                 if (-not $why) {
                     $entry = Join-Path $Ledger ("entry_{0}_{1}.json" -f $MatlabPid, (Get-Date).Ticks)
-                    @{matlab_pid = $MatlabPid; scene = $Scene; key = $Key; est_gib = $NeedGiB; r_gib = $rNew;
+                    @{matlab_pid = $MatlabPid; scene = $Scene; key = $Key; est_gib = $NeedGiB; host_gib = $hostNew; r_gib = $rNew;
                       exclusive = $exclusive; started = (Get-Date -Format o)} | ConvertTo-Json | Set-Content $entry
                     if ($exclusive -and (Test-Path $pending)) { Remove-Item $pending }
                     $waited = ((Get-Date) - $t0).TotalSeconds
                     "admitted after {0:N1} s: VRAM {1:N1} used + {2:N1} reserved + {3:N1} new of {4:N1} GiB; host {5:N1} GiB avail, {6:N1} commit free; {7} in flight{8}" -f `
                         $waited, $usedG, $outVram, $rNew, $budget, $avail, $commit, $entries.Count, $(if ($exclusive) { '; EXCLUSIVE (unmeasured kind)' } else { '' })
+                    "host reservation: {0:N1} outstanding + {1:N1} new GiB{2}" -f $outHost, $hostNew, $(if ($holds.Count) { '; ' + ($holds -join '; ') } else { '' })
                     "OK $used $total $([math]::Round($rNew, 3)) $([int]$exclusive) $entry"
                     exit 0
                 }

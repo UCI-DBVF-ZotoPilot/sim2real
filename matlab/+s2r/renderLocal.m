@@ -242,6 +242,13 @@ elseif sampling
     % stdout redirect, not -f: nvidia-smi's -f file is only flushed on a clean exit (tested 2026-12-06)
     system(sprintf('start "" /b cmd /c "nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 500 > "%s""', vfile));
 end
+hostOut = '';
+if concurrent && isempty(gate.hostGiB)          % this kind's host memory is not measured yet (launch_gate.ps1)
+    hostOut = [tempname '.txt'];
+    system(sprintf(['start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%s" -MatlabPid %d ' ...
+        '-Scene "%s" -Out "%s"'], fullfile(here, 'private', 'host_peak.ps1'), feature('getpid'), gBase, hostOut));
+    for j = 1:150, if isfile([hostOut '.ready']), break; end, pause(0.1); end
+end
 t = tic;
 if isempty(opts.sequence)
     [status, out] = system(cmd);
@@ -253,7 +260,7 @@ el = toc(t); tPhase.pbrt = el; t0 = tic;
 fprintf('[render] pbrt finished in %.1f s (status %d)\n', el, status);
 w = regexp(out, '\[sim2real\][^\n]*', 'match', 'once'); if ~isempty(w), fprintf('[render] %s\n', w); end
 if concurrent
-    peakMiB = NaN;
+    peakMiB = NaN; measured = struct();
     if sampling
         if ~isnan(spid), system(sprintf('powershell -NoProfile -Command "Stop-Process -Id %d -Force"', spid)); end
         pause(0.2);
@@ -263,12 +270,28 @@ if concurrent
             pbrtGiB = (peakMiB - mem(1)) / 1024;
             % this kind is now measured: later launches reserve its peak + 0.5 GiB and may run beside others
             if status == 0 && pbrtGiB > 0
-                s2r.writeJson(gate.rfile, struct('key', gate.key, 'pbrt_peak_gib', pbrtGiB, ...
-                    'r_gib', pbrtGiB + 0.5, 'measured', datestr(now, 'yyyy-mm-dd HH:MM:SS')));
+                measured = struct('key', gate.key, 'pbrt_peak_gib', pbrtGiB, ...
+                    'r_gib', pbrtGiB + 0.5, 'measured', datestr(now, 'yyyy-mm-dd HH:MM:SS'));
             end
             fprintf('[render] GPU memory: peak %.0f MiB in use, pbrt %.2f GiB (lint estimate %.2f GiB), measured alone\n', ...
                 peakMiB, pbrtGiB, estGiB);
         end
+    end
+    if ~isempty(hostOut)
+        for j = 1:20, if isfile(hostOut), break; end, pause(0.1); end
+        hostPeak = NaN; if isfile(hostOut), hostPeak = str2double(fileread(hostOut)); end
+        cellfun(@deleteIfThere, {hostOut, [hostOut '.ready']});
+        if status == 0 && hostPeak > 0              % later launches of this kind reserve the peak + 1.5 GiB
+            measured.host_peak_gib = hostPeak; measured.host_gib = hostPeak + 1.5;
+            fprintf('[render] host memory: pbrt private bytes peak %.2f GiB (reserved %.2f GiB)\n', hostPeak, gNeed);
+        else
+            fprintf('[render] host memory: not measured; the lint estimate stays this kind''s reservation\n');
+        end
+    end
+    if ~isempty(fieldnames(measured))               % added to what is already known about this kind
+        known = readMeasured(gate.rfile);
+        for k = fieldnames(measured)', known.(k{1}) = measured.(k{1}); end
+        if isfield(known, 'r_gib'), s2r.writeJson(gate.rfile, known); end
     end
     % concurrent rows go to their own file (exe and key columns; the serial vram_log.csv keeps its format)
     logf = fullfile(s2r.paths().renders, 'vram_log_concurrent.csv');
@@ -345,6 +368,16 @@ if ~startsWith(last, 'OK'), error('s2r.renderLocal: launch gate failed: %s', las
 tok = regexp(last, '^OK (\S+) (\S+) (\S+) (\d) (.+)$', 'tokens', 'once');
 g.mem = [str2double(tok{1}) str2double(tok{2})];
 g.r = str2double(tok{3}); g.exclusive = tok{4} == '1'; g.entry = tok{5};
+m = readMeasured(g.rfile); g.hostGiB = [];
+if isfield(m, 'host_gib'), g.hostGiB = m.host_gib; end
+end
+
+function m = readMeasured(f)
+% the measured peaks of one reservation kind; an empty struct when there are none
+m = struct();
+if isfile(f)
+    try, m = jsondecode(fileread(f)); catch, end
+end
 end
 
 function deleteIfThere(f)

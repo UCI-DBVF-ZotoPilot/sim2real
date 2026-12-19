@@ -46,8 +46,17 @@ A launch waits until all of the following hold:
   meanwhile.
   - Why not trust the lint estimate: on this card it is low by 1.10× for 1-pass frames, 1.24× for
     4-pass frames, 1.41× for the white reference, and 1.72× for the 61-wavelength build.
-- **Host:** available RAM ≥ need + 8 GiB + the outstanding pbrt host memory. Commit free ≥ need + 4 GiB
+- **Host:** available RAM ≥ H + 8 GiB + the outstanding pbrt host memory. Commit free ≥ H + 4 GiB
   + the same outstanding amount.
+  - H = the kind's measured peak of pbrt's private bytes + 1.5 GiB (`host_gib` beside `r_gib` in the
+    measured file). `private/host_peak.ps1` reads it when pbrt exits, the first time a kind has none;
+    until then H is the lint estimate. Before 2026-12-19 H was always the lint estimate, which is of
+    VRAM: 23.3 GiB for a K16 sequence that holds 13.7-14.1 GiB of host memory.
+  - "Outstanding" = H − that pbrt's private bytes, so it falls as pbrt allocates.
+- **Finding each entry's pbrt** (`private/find_pbrt.ps1`): a single frame's pbrt is MATLAB's grandchild;
+  a sequence's is launched with `start /b`, has no link to MATLAB, and is known by its batch file
+  `<scene>_seq.cmd`. Until 2026-12-19 sequences were not found: their full reservation stayed on top
+  of what they already used (VRAM counted twice), and sequence renders never ran side by side.
 - **Driver health,** as `gpu_preflight.ps1`. These failures fail at once instead of waiting:
   - no nvlddmkm, WHEA, Kernel-Power or BugCheck errors since boot;
   - nvidia-smi answers within 15 s.
@@ -223,3 +232,22 @@ use `run_sweep.ps1 -Workers 1` with sequences. VRAM stays flat over a sequence (
 
 **Next lever, not done:** write each EXR on a background thread while pbrt renders the next frame
 (about 1.2 s of the 4.4 s per frame).
+
+## Several sequence renders at once (launch gate fixed, 2026-12-19)
+
+Jobs of 61 frames (13:00, K16, 4 samples in flight, speed-next build P-025), same camera code throughout.
+Whole-batch wall time, including MATLAB start-up and the tail when fewer jobs are left:
+
+| setting | sun-only 64 spp, uncompressed EXR | 128 spp, ZIP EXR |
+|---|---|---|
+| 1 worker | 1.27 s/frame (3 jobs) | 1.67 s/frame (2 jobs) |
+| 2 workers | 0.93 s/frame (6 jobs) | 1.59 s/frame (4 jobs) |
+| 3 workers | 0.90 and 0.85 s/frame (6 jobs each) | 1.43 s/frame (6 jobs) |
+
+- The gate runs 2 sequence renders at once, whatever the worker count: each reserves 12.7 GiB of VRAM and the
+  budget is 28.8 GiB. A third worker's camera stage and white reference overlap with them.
+- Outputs of all 31 repeat jobs are identical to the first one-worker job (pixels, JPEG bytes, pose.json).
+- The longest wait was 80 s, for a render to finish. Lowest during the runs: 36.6 GiB of RAM available, 10.1 GiB
+  of commit free (limit 67.4 GiB). The 0.85 run is the one with the rounding fix below.
+- `[math]::Max(0, x)` rounds x to a whole number in PowerShell, so reservations were off by up to 0.5 GiB per
+  render in flight. Written as `0.0` now.
