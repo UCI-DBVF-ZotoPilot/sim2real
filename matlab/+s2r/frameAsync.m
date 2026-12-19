@@ -6,9 +6,16 @@ function varargout = frameAsync(cmd, varargin)
 % itself (blur, exposure, noise draws) stays on the main thread, in frame order. One exception, checked
 % while it is used: the EXR's band loop may run on the reading thread (s2r.readMonoEXR).
 %
-%   s2r.frameAsync('mjpeg', dnPng, futs)     MJPEG stage for 2_sensor_dn.png. futs: the futures of the
+%   s2r.frameAsync('mjpeg', dnPng, futs, exr)  MJPEG stage for 2_sensor_dn.png. futs: the futures of the
 %                                            frame's image files (T.preview of s2r.twinRender
 %                                            'previewAsync': the preview PNG and the DN PNG; [] = none).
+%                                            exr (optional): the frame's sequence EXR, deleted when the
+%                                            request is sent, so never before the frame's image files
+%                                            are on disk (the order before the background writes). If
+%                                            another program still has it open (a virus scanner reading
+%                                            the new file), it is tried again at every later call and
+%                                            for 3 s at 'flush' / 'finish'; one that is still there is
+%                                            named in a '[frame]' line.
 %                                            Returns at once. The request goes to the Python process
 %                                            only when those futures have finished without error (at a
 %                                            later 'mjpeg', 'drain', 'flush' or 'finish'; their error is
@@ -35,17 +42,19 @@ function varargout = frameAsync(cmd, varargin)
 persistent Q
 if isempty(Q)
     Q = struct('proc', [], 'in', [], 'out', [], 'pending', {{}}, 'noServer', false, 'ahead', {{}}, ...
-        'waiting', {{}}, 'reader', []);
+        'waiting', {{}}, 'reader', [], 'exrs', {{}});
 end
 switch cmd
     case 'mjpeg'
-        [dnPng, futs] = varargin{:};
-        Q.waiting{end + 1} = struct('png', dnPng, 'futs', {futs}, 't0', tic);
+        [dnPng, futs] = varargin{1:2};
+        exr = ''; if numel(varargin) >= 3, exr = varargin{3}; end
+        Q.waiting{end + 1} = struct('png', dnPng, 'futs', {futs}, 't0', tic, 'exr', exr);
         Q = drain(Q);
         Q = promote(Q);
     case 'drain'
         Q = drain(Q);
         Q = promote(Q);
+        Q = removeExr(Q, '');
     case 'reader'
         Q.reader = varargin{1};
     case 'flush'
@@ -59,6 +68,8 @@ switch cmd
         end
         Q.ahead = {};
         Q.waiting = {};                                   % their frames are not marked done: redone on a rerun
+                                                          % (their EXRs stay, as after any frame that failed)
+        Q = removeExr(Q, ''); Q.exrs = {};
         Q.reader = [];
         try
             Q = finish(Q, 15, false, true);
@@ -147,7 +158,24 @@ while ~isempty(Q.waiting)
     end
     Q.waiting(1) = [];
     Q = send(Q, w.png);
+    Q = removeExr(Q, w.exr);                              % sequence EXRs: one per frame, ~110 MB each
 end
+end
+
+function Q = removeExr(Q, exr)
+% delete this EXR and those that could not be deleted before; what is still open elsewhere stays listed
+if ~isempty(exr), Q.exrs{end + 1} = exr; end
+if isempty(Q.exrs), return; end
+ws = warning('off', 'MATLAB:DELETE:Permission');
+left = {};
+for k = 1:numel(Q.exrs)
+    if isfile(Q.exrs{k})
+        delete(Q.exrs{k});
+        if isfile(Q.exrs{k}), left{end + 1} = Q.exrs{k}; end %#ok<AGROW>
+    end
+end
+warning(ws);
+Q.exrs = left;
 end
 
 function Q = send(Q, dnPng)
@@ -198,6 +226,16 @@ while ~isempty(Q.waiting)                                 % image files still be
     Q = drain(Q);
     Q = promote(Q);                                       % (raises a failed or 120 s late write)
     if ~isempty(Q.waiting), pause(0.002); end
+end
+tx = tic;
+Q = removeExr(Q, '');
+while ~isempty(Q.exrs) && toc(tx) < 3
+    pause(0.05);
+    Q = removeExr(Q, '');
+end
+if ~isempty(Q.exrs)
+    fprintf('[frame] %d sequence EXR(s) still open in another program, not deleted: %s\n', numel(Q.exrs), strjoin(Q.exrs, ' '));
+    Q.exrs = {};
 end
 while ~isempty(Q.proc) && ~isempty(Q.pending)
     Q = drain(Q);

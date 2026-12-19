@@ -331,11 +331,12 @@ writePose(fDir, T, i, cam, up, to, at, c.lift, c.g, opts, R.exposure_s, c.radian
 if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
 if bg
     preview = []; if isfield(R, 'preview'), preview = R.preview; end
-    s2r.frameAsync('mjpeg', fullfile(fDir, '2_sensor_dn.png'), preview);
+    % the EXR goes when the MJPEG request does: after this frame's image files are on disk
+    s2r.frameAsync('mjpeg', fullfile(fDir, '2_sensor_dn.png'), preview, exr);
 else
     s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
+    if ~isempty(exr) && isfile(exr), delete(exr); end    % sequence EXRs: one per frame, ~110 MB each
 end
-if ~isempty(exr) && isfile(exr), delete(exr); end        % sequence EXRs: one per frame, ~110 MB each
 end
 
 function s = lookAtText(thisR)
