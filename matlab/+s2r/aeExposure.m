@@ -61,7 +61,8 @@ function [t, st] = aeExposure(rate, varargin)
 %     thread and compares t (the check the replay has always had, now across the two threads as well).
 % On a difference, or if the thread's task fails: a warning, the main thread's value is used, and the rest
 % of the MATLAB session computes on the main thread. After a replay / bisection mismatch the session is
-% on the bisection (as before), which also runs on the main thread.
+% on the bisection (as before), which also runs on the main thread. Both hold from the next 'take' on: a
+% search that was already running on a thread when the warning came is not used.
 persistent A
 if (ischar(rate) || isstring(rate)) && strcmp(rate, 'solve')     % (background thread) no session state, no counts
     [t, st] = solve(varargin{:}, false);
@@ -95,6 +96,14 @@ if ischar(rate) || isstring(rate)
             job = varargin{1};
             if isempty(job.fut), t = job.t; st = job.st; return; end
             a = job.a;
+            if A.threadOff || A.bisectOnly
+                % The session left the thread, or the replay, after this search was started (frame k + 1's
+                % search starts before frame k's result is checked). Its result is not used: computed
+                % here, as the in-line code computes a call after such a warning.
+                cancel(job.fut);
+                [t, st, A] = here(A, a, A.bisectOnly, ~A.bisectOnly && job.check, job.n);
+                return
+            end
             why = '';
             try
                 [t, st] = fetchOutputs(job.fut);
