@@ -242,7 +242,8 @@ end
 function pre = aheadRead(logf, statf, j, maxWait, k, keep)
 % (background thread) wait for the j-th finished-frame line of pbrt's sequence log, then read that EXR's
 % radiance bands and, with k (s2r.readMonoEXR 'consts'), run its band loop; keep: return the bands too,
-% for the main thread's check. Ends empty when pbrt has ended without that line.
+% for the main thread's check (else one band's plane, chosen by j). Ends empty when pbrt has ended
+% without that line.
 pre = [];
 t0 = tic;
 while toc(t0) < maxWait
@@ -255,7 +256,7 @@ while toc(t0) < maxWait
         if isempty(k)
             pre = s2r.readMonoEXR('read', tok{j}{2});
         else
-            pre = s2r.readMonoEXR('read', tok{j}{2}, k, keep);
+            pre = s2r.readMonoEXR('read', tok{j}{2}, k, keep, j);
         end
         return
     end

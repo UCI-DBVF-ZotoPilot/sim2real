@@ -10,31 +10,40 @@ function [S, bandW, wave] = readMonoEXR(exrFile, radianceScale, pre, varargin)
 %
 % The band loop on the background thread (2026-12-19). S is element by element, so its bits do not depend
 % on the thread. bandW is 61 sums, whose last bits depend on how MATLAB splits a sum over its threads: on
-% a backgroundPool thread of R2026b that split is the main thread's (maxNumCompThreads is the same there;
-% measured identical, see docs). That is not documented, so it is checked while it is used:
-%   k   = s2r.readMonoEXR('consts', radianceScale)        main thread: each band's factor, as below
-%   pre = s2r.readMonoEXR('read', exrFile, k, keepBands)  any thread: bands read AND the loop run
+% a backgroundPool thread of R2026b that split is the main thread's. What that rests on
+% (docs/performance.md, "Camera stage: background steps"): a MEASURED property of this MATLAB release, not
+% a documented one. The number of computation threads is one setting for the whole MATLAB process
+% (maxNumCompThreads reads the same on a pool thread, and follows the main thread's when that is changed),
+% and a sum's bits follow that setting and the data, not the thread that asks or the load beside it.
+% So it is checked while it is used:
+%   k   = s2r.readMonoEXR('consts', radianceScale)           main thread: each band's factor, as below
+%   pre = s2r.readMonoEXR('read', exrFile, k, keepBands, j)  any thread: bands read AND the loop run
 %   [S, bandW, wave] = s2r.readMonoEXR(exrFile, radianceScale, pre)
-% returns pre's S and bandW. When pre also carries the bands (keepBands: s2r.frameAsync asks for them on
-% the job's first frame and every S2R_BAND_CHECK-th, default 16; 1 = every frame), the loop is run again
-% here and compared bit for bit; on a difference this thread's result is used, a warning is printed and
-% the rest of the MATLAB session runs the loop here. S2R_BAND_ASYNC=0: always here.
-%   c = s2r.readMonoEXR('stats')   this session's counts: frames, fromThread, checked, mismatch
+% returns pre's S and bandW, after two checks:
+%   - every frame: pre carries ONE band's plane (band mod(j - 1, bands) + 1, j = the frame's number in
+%     the job, so the band changes from frame to frame); its sum is taken again here and compared;
+%   - when pre carries all bands (keepBands: s2r.frameAsync asks for them on the job's first frame and
+%     every S2R_BAND_CHECK-th, default 16; 1 = every frame), the whole loop is run again here and S and
+%     all sums are compared.
+% Both bit for bit. On a difference this thread's result is used (the file is read again if needed), a
+% warning is printed and the rest of the MATLAB session runs the loop here. S2R_BAND_ASYNC=0: always here.
+%   c = s2r.readMonoEXR('stats')   this session's counts: frames, fromThread, oneBand, checked, mismatch
 %
 % Speed (2026-12-19, same bits): exrread decompresses the whole file on every call, so a frame of normal
 % size is read in ONE call (0.9 -> 0.4 s per frame) and the band loop walks the single-precision cube
 % exactly as before. Above cubeLimit bytes (2x keyframes: 1.1 GB in single) the bands are read 16 at a time
 % as before.
 persistent C mainOnly
-if isempty(C), C = struct('frames', 0, 'fromThread', 0, 'checked', 0, 'mismatch', 0); mainOnly = false; end
+if isempty(C), C = struct('frames', 0, 'fromThread', 0, 'oneBand', 0, 'checked', 0, 'mismatch', 0); mainOnly = false; end
 if ischar(exrFile) || isstring(exrFile)
     switch char(exrFile)
-        case 'read'                                       % s2r.readMonoEXR('read', file[, consts, keepBands]) -> pre
+        case 'read'                                       % s2r.readMonoEXR('read', file[, consts, keepBands, j]) -> pre
             if nargin >= 3
                 keep = nargin >= 4 && varargin{1};
-                S = readBands(radianceScale, pre, keep);
+                j = 1; if nargin >= 5, j = varargin{2}; end
+                S = readBands(radianceScale, pre, keep, j);
             else
-                S = readBands(radianceScale, [], true);
+                S = readBands(radianceScale, [], true, 1);
             end
             return
         case 'consts'                                     % main thread only (ISETCam)
@@ -47,7 +56,7 @@ if ischar(exrFile) || isstring(exrFile)
 end
 C.frames = C.frames + 1;
 if nargin < 3 || isempty(pre) || ~isstruct(pre) || ~strcmp(pre.file, exrFile)
-    pre = readBands(exrFile, [], true);
+    pre = readBands(exrFile, [], true, 1);
 end
 rad = pre.rad;
 n = numel(rad);
@@ -56,11 +65,25 @@ c = bandFactors(n, radianceScale);
 hasS = isfield(pre, 'S') && ~isempty(pre.S);
 fromThread = hasS && ~mainOnly && ~strcmp(getenv('S2R_BAND_ASYNC'), '0') && isequal(pre.rs, radianceScale) && isequal(pre.c, c);
 if hasS && ~fromThread && isempty(pre.E)
-    pre = readBands(exrFile, [], true);                   % a thread result that is not to be used, without its bands
+    pre = readBands(exrFile, [], true, 1);                % a thread result that is not to be used, without its bands
 end
 if fromThread && isempty(pre.E)
-    S = pre.S; bandW = pre.bandW; C.fromThread = C.fromThread + 1;
-    return
+    same = true;
+    if isfield(pre, 'oneE') && ~isempty(pre.oneE)         % one band's sum taken again here, every frame
+        b = pre.oneBand;
+        ph = double(pre.oneE) * c(b);
+        same = isequal(sum(ph(:)), pre.bandW(b));
+        C.oneBand = C.oneBand + 1;
+    end
+    if same
+        S = pre.S; bandW = pre.bandW; C.fromThread = C.fromThread + 1;
+        return
+    end
+    C.mismatch = C.mismatch + 1; mainOnly = true; fromThread = false;
+    warning('s2r:readMonoEXR', ['the sum of band %d of %s differs between the background thread and this one. ', ...
+        'Reading the file again and using this thread''s sums, here and for the rest of this session. ', ...
+        'Please report this frame.'], pre.oneBand, exrFile);
+    pre = readBands(exrFile, [], true, 1);
 end
 if ~isempty(pre.E)                                        % single, H x W x n: the whole file in one read
     [S, bandW] = bandLoop(pre.E, c);
@@ -116,10 +139,11 @@ c = zeros(1, n);
 for b = 1:n, c(b) = e2q(b) * radianceScale * wq(b); end
 end
 
-function pre = readBands(exrFile, k, keep)
+function pre = readBands(exrFile, k, keep, j)
 % The file's radiance channel names and, when the cube is small enough, all bands in one exrread call.
 % With k (s2r.readMonoEXR 'consts') also the band loop; the bands themselves are then returned only when
-% keep is set. No ISETCam call: safe on a backgroundPool thread (s2r.frameAsync 'ahead').
+% keep is set, otherwise one band's plane (which one: by j) for the main thread's every-frame check.
+% No ISETCam call: safe on a backgroundPool thread (s2r.frameAsync 'ahead').
 cubeLimit = 600e6;                                        % bytes in single; a 1344x840x61 frame is 275e6
 info = exrinfo(exrFile);
 names = info.ChannelInfo.Properties.RowNames;
@@ -135,7 +159,11 @@ if 4 * (dw(3) - dw(1) + 1) * (dw(4) - dw(2) + 1) * n <= cubeLimit
     if ~isempty(k)
         pre.rs = k.rs; pre.c = k.(sprintf('c%d', n));
         [pre.S, pre.bandW] = bandLoop(pre.E, pre.c);
-        if ~keep, pre.E = []; end
+        if ~keep
+            pre.oneBand = mod(j - 1, n) + 1;
+            pre.oneE = pre.E(:, :, pre.oneBand);
+            pre.E = [];
+        end
     end
 end
 end
