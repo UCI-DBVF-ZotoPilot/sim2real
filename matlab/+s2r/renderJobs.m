@@ -44,7 +44,9 @@ function results = renderJobs(jobs, opts)
 % opts.MinFreeCommitGiB: before each job wait until Windows reports at least this much free commit
 %   (Win32_OperatingSystem FreeVirtualMemory, the number run_sweep.ps1 waits for; 0 = do not wait),
 %   asking once a minute for opts.MaxWaitMin minutes at most, then start anyway (the host gate decides).
-% results: one struct per job: name, status ('done', 'failed', 'stopped' or 'not started'), seconds.
+% results: one struct per job: name, status, seconds. Status: 'done'; 'failed'; 'stopped' (STOP_SWEEP was
+% there when the job returned: frames may be missing, and the job is done only if every frame has its
+% 3_mjpeg.png); 'not started'.
 
 arguments
     jobs
@@ -77,7 +79,6 @@ for k = 1:n
     waitForMemory(opts.MinFreeCommitGiB, opts.MaxWaitMin, stopFile, names{k});
     if isfile(stopFile)
         fprintf('[jobs] STOP_SWEEP present: stopping before %s\n', names{k});
-        results(k).status = 'stopped';
         break
     end
     logging = false;
@@ -94,6 +95,8 @@ for k = 1:n
     try
         s2r.renderPayloadPoses(jobs{k}{:});
         results(k).status = 'done';
+        % s2r.renderPayloadPoses returns without an error when STOP_SWEEP stops it between frames
+        if isfile(stopFile), results(k).status = 'stopped'; end
     catch e
         failure = e;
         results(k).status = 'failed';
@@ -106,8 +109,9 @@ for k = 1:n
     if logging, diary off; end
     if ~isempty(failure), break; end
 end
-fprintf('[jobs] %d done, %d failed, %d not run; %.1f s in all\n', nnz(strcmp({results.status}, 'done')), ...
-    nnz(strcmp({results.status}, 'failed')), nnz(ismember({results.status}, {'stopped', 'not started'})), toc(tAll));
+fprintf('[jobs] %d done, %d failed, %d stopped by STOP_SWEEP (frames may be missing), %d not started; %.1f s in all\n', ...
+    nnz(strcmp({results.status}, 'done')), nnz(strcmp({results.status}, 'failed')), ...
+    nnz(strcmp({results.status}, 'stopped')), nnz(strcmp({results.status}, 'not started')), toc(tAll));
 if ~isempty(failure)
     error('s2r:renderJobs', 'job %s failed (%s); no later job was started', ...
         results(find(strcmp({results.status}, 'failed'), 1)).name, failure.message);
