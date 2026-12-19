@@ -1,4 +1,4 @@
-function [t, st] = aeExposure(rate, sN, zN, sPerE, sClip, p, target)
+function [t, st] = aeExposure(rate, varargin)
 % s2r.aeExposure - the camera's auto-exposure for s2r.twinRender: the exposure time at which the power
 % mean (mean z^p)^(1/p) of the noise-free output frame equals target (measured: p 2.5, 126 DN).
 %
@@ -32,61 +32,159 @@ function [t, st] = aeExposure(rate, sN, zN, sPerE, sClip, p, target)
 %   S2R_AE_CHECK  N: also run the bisection on the 1st call and every Nth after it and compare (default 16;
 %                 1 = every call, 0 = never). On a difference: the bisection's value is used, a warning is
 %                 printed, and this MATLAB session stays on the bisection.
+%   S2R_AE_ASYNC  0: 'start' computes at once on the calling thread (below)
 % st: evaluation counts (nSearch, nCert, nReplay), fallback, checked, mismatch.
 %
 %   c = s2r.aeExposure('stats')   this session's counts so far: calls, replay (result from the replay),
 %                                 fallback (replay not certified: bisection), forced (S2R_AE=bisect, or after
-%                                 a mismatch), checked (replay compared with the bisection), mismatch.
+%                                 a mismatch), checked (replay compared with the bisection), mismatch;
+%                                 thread (results taken from a background thread), threadMismatch,
+%                                 threadOff (the session computes on the calling thread).
 %   s2r.aeExposure('newjob')      the next call counts as the first again, so the S2R_AE_CHECK rhythm of a
 %                                 job is the same whether MATLAB was started for it or not (s2r.renderJobs).
 %                                 After a mismatch the session stays on the bisection all the same.
-persistent nCall bisectOnly C
-if isempty(nCall)
-    nCall = 0; bisectOnly = false;
-    C = struct('calls', 0, 'replay', 0, 'fallback', 0, 'forced', 0, 'checked', 0, 'mismatch', 0);
+%
+% The search beside the next frame (2026-12-19). The search for frame k can run on a background thread
+% while the main thread warps and blurs frame k + 1 (s2r.twinRender 'aeAsync'); the frame's noise draws
+% come after it, on the main thread, in frame order, as always.
+%   job = s2r.aeExposure('start', rate, sN, zN, sPerE, sClip, p, target)   main thread: counts the call
+%   [t, st] = s2r.aeExposure('take', job)                                  main thread: waits for it
+%   s2r.aeExposure('ready', job)                                           true when 'take' would not wait
+% t is a function of the 50 yes/no outcomes above, so a thread gives another t only if one of its
+% power means lands on the other side of target than the main thread's would: the mean is a sum over
+% MATLAB's computation threads, and on a backgroundPool thread of R2026b that sum has the main thread's
+% bits (a MEASURED property, the one s2r.readMonoEXR's band sums rest on; docs/performance.md). So it is
+% checked while it is used, both bit for bit:
+%   - every frame: the thread returns the last power mean it evaluated and where; 'take' evaluates the
+%     same expression at the same point on the main thread and compares;
+%   - on the job's first frame and every S2R_AE_CHECK-th: 'take' runs the whole bisection on the main
+%     thread and compares t (the check the replay has always had, now across the two threads as well).
+% On a difference, or if the thread's task fails: a warning, the main thread's value is used, and the rest
+% of the MATLAB session computes on the main thread. After a replay / bisection mismatch the session is
+% on the bisection (as before), which also runs on the main thread.
+persistent A
+if (ischar(rate) || isstring(rate)) && strcmp(rate, 'solve')     % (background thread) no session state, no counts
+    [t, st] = solve(varargin{:}, false);
+    return
+end
+if isempty(A)
+    A = struct('nCall', 0, 'bisectOnly', false, 'threadOff', false, 'C', struct('calls', 0, 'replay', 0, ...
+        'fallback', 0, 'forced', 0, 'checked', 0, 'mismatch', 0, 'thread', 0, 'threadMismatch', 0));
 end
 if ischar(rate) || isstring(rate)
-    t = C; st = [];
+    t = []; st = [];
     switch char(rate)
         case 'stats'
+            t = A.C; t.threadOff = A.threadOff || strcmp(getenv('S2R_AE_ASYNC'), '0');
         case 'newjob'                                     % s2r.renderJobs: the next call is a job's first again
-            nCall = 0;
+            A.nCall = 0;
+        case 'start'
+            a = varargin;
+            A.nCall = A.nCall + 1; A.C.calls = A.C.calls + 1;
+            forced = A.bisectOnly || strcmpi(getenv('S2R_AE'), 'bisect');
+            t = struct('a', {a}, 'fut', [], 't', [], 'st', [], 'check', ~forced && checkNow(A.nCall), 'n', A.nCall);
+            if forced || A.threadOff || strcmp(getenv('S2R_AE_ASYNC'), '0')
+                [t.t, t.st, A] = here(A, a, forced, t.check, t.n);
+            else
+                t.fut = parfeval(backgroundPool, @s2r.aeExposure, 2, 'solve', a{:});
+            end
+        case 'ready'                                      % ready = s2r.aeExposure('ready', job): 'take' would not wait
+            job = varargin{1};
+            t = isempty(job.fut) || any(strcmp(job.fut.State, {'finished', 'failed'}));
+        case 'take'
+            job = varargin{1};
+            if isempty(job.fut), t = job.t; st = job.st; return; end
+            a = job.a;
+            why = '';
+            try
+                [t, st] = fetchOutputs(job.fut);
+                pm = powerMean(a{:});
+                if ~isequaln(pm(st.probeT), st.probeV)
+                    why = sprintf('the power mean at t = %.17g s differs between the background thread and this one', st.probeT);
+                end
+            catch e
+                why = sprintf('the background task failed (%s)', e.message);
+            end
+            if ~isempty(why)
+                A.threadOff = true; A.C.threadMismatch = A.C.threadMismatch + 1;
+                warning('s2r:aeExposure', ['auto-exposure, call %d: %s. Computing on this thread, here and for the ', ...
+                    'rest of this session. Please report this frame.'], job.n, why);
+                [t, st, A] = here(A, a, false, job.check, job.n);
+                return
+            end
+            A.C.thread = A.C.thread + 1;
+            if st.fallback, A.C.fallback = A.C.fallback + 1; else, A.C.replay = A.C.replay + 1; end
+            if ~st.fallback && job.check
+                [t, st, A] = compare(A, t, st, pm, a{7}, job.n);
+            end
         otherwise
             error('s2r:aeExposure', 'unknown command %s', rate);
     end
     return
 end
-nCall = nCall + 1; C.calls = C.calls + 1;
+A.nCall = A.nCall + 1; A.C.calls = A.C.calls + 1;
+forced = A.bisectOnly || strcmpi(getenv('S2R_AE'), 'bisect');
+[t, st, A] = here(A, [{rate}, varargin], forced, ~forced && checkNow(A.nCall), A.nCall);
+end
+
+function yes = checkNow(nCall)
+every = str2double(getenv('S2R_AE_CHECK')); if isnan(every), every = 16; end
+yes = every > 0 && mod(nCall - 1, every) == 0;
+end
+
+function pm = powerMean(rate, sN, zN, sPerE, sClip, p, ~)
 r = rate(:);
 zOf = @(t) interp1(sN, zN, min(r * t * sPerE, sClip), 'linear');   % twinRender's expressions, unchanged
 pm = @(t) mean(zOf(t) .^ p) ^ (1 / p);
-st = struct('nSearch', 0, 'nCert', 0, 'nReplay', 0, 'fallback', false, 'checked', false, 'mismatch', false);
-if bisectOnly || strcmpi(getenv('S2R_AE'), 'bisect')
-    [t, st.nReplay] = bisect(pm, target); st.fallback = true;
-    C.forced = C.forced + 1;
+end
+
+function [t, st, A] = here(A, a, forced, check, nCall)
+% the whole call on the calling thread: the bisection when forced, else the replay and, on a check call,
+% the bisection beside it
+[t, st] = solve(a{:}, forced);
+if forced
+    A.C.forced = A.C.forced + 1;
     return
 end
-[t, st] = replay(pm, r, sN, zN, sPerE, sClip, p, target, st);
-if st.fallback, C.fallback = C.fallback + 1; else, C.replay = C.replay + 1; end
-every = str2double(getenv('S2R_AE_CHECK')); if isnan(every), every = 16; end
-if ~st.fallback && every > 0 && mod(nCall - 1, every) == 0
-    st.checked = true; C.checked = C.checked + 1;
-    t0 = bisect(pm, target);
-    if ~isequal(t, t0)
-        st.mismatch = true; bisectOnly = true; C.mismatch = C.mismatch + 1;
-        warning('s2r:aeExposure', ['auto-exposure replay gave %.17g s, the bisection %.17g s (call %d). Using the ', ...
-            'bisection''s value and the bisection for the rest of this session. Please report this frame.'], t, t0, nCall);
-        t = t0;
-    end
+if st.fallback, A.C.fallback = A.C.fallback + 1; else, A.C.replay = A.C.replay + 1; end
+if ~st.fallback && check
+    [t, st, A] = compare(A, t, st, powerMean(a{:}), a{7}, nCall);
 end
 end
 
-function [t, nEval] = bisect(pm, target)
+function [t, st, A] = compare(A, t, st, pm, target, nCall)
+st.checked = true; A.C.checked = A.C.checked + 1;
+t0 = bisect(pm, target);
+if ~isequal(t, t0)
+    st.mismatch = true; A.bisectOnly = true; A.C.mismatch = A.C.mismatch + 1;
+    warning('s2r:aeExposure', ['auto-exposure replay gave %.17g s, the bisection %.17g s (call %d). Using the ', ...
+        'bisection''s value and the bisection for the rest of this session. Please report this frame.'], t, t0, nCall);
+    t = t0;
+end
+end
+
+function [t, st] = solve(rate, sN, zN, sPerE, sClip, p, target, forced)
+% the exposure by the bisection (forced) or the replay; st.probeT / st.probeV: the last power mean
+% evaluated and where. No state: the same on any thread.
+r = rate(:);
+zOf = @(t) interp1(sN, zN, min(r * t * sPerE, sClip), 'linear');   % twinRender's expressions, unchanged
+pm = @(t) mean(zOf(t) .^ p) ^ (1 / p);
+st = struct('nSearch', 0, 'nCert', 0, 'nReplay', 0, 'fallback', false, 'checked', false, 'mismatch', false, ...
+    'probeT', NaN, 'probeV', NaN);
+if forced
+    [t, st.nReplay, st.probeT, st.probeV] = bisect(pm, target); st.fallback = true;
+    return
+end
+[t, st] = replay(pm, r, sN, zN, sPerE, sClip, p, target, st);
+end
+
+function [t, nEval, tLast, vLast] = bisect(pm, target)
 % the definition (s2r.twinRender until 2026-12-19, unchanged)
 lo = log(1e-7); hi = log(1); nEval = 0;
 for k = 1:50
     mid = (lo + hi) / 2;
-    if pm(exp(mid)) < target, lo = mid; else, hi = mid; end
+    tLast = exp(mid); vLast = pm(tLast);
+    if vLast < target, lo = mid; else, hi = mid; end
     nEval = nEval + 1;
 end
 t = exp((lo + hi) / 2);
@@ -130,6 +228,7 @@ if ok
     for w = 1:4
         a = xr - d; b = xr + d;
         pa = pm(exp(a)); pb = pm(exp(b)); st.nCert = st.nCert + 2;
+        st.probeT = exp(a); st.probeV = pa;
         if pa < target - K && pb >= target + K, ok = true; break; end
         if ~(pa < target && pb >= target), break; end     % the crossing is not inside: bisection
         d = d * 8;                                        % inside but too flat: widen
@@ -138,7 +237,7 @@ if ok
 end
 if ~ok
     st.fallback = true;
-    [t, n] = bisect(pm, target); st.nReplay = st.nReplay + n;
+    [t, n, st.probeT, st.probeV] = bisect(pm, target); st.nReplay = st.nReplay + n;
     return
 end
 % 3. replay the bisection's 50 steps
