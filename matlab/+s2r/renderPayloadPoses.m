@@ -143,7 +143,7 @@ restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 % the paths tested at job level. Every other frame runs each step in line as before, and so does
 % everything with S2R_FRAME_ASYNC=0.
 async = opts.Mono && opts.Sequence && opts.KeyEvery == 0 && ~strcmp(getenv('S2R_FRAME_ASYNC'), '0');
-ae0 = s2r.aeExposure('stats');
+ae0 = s2r.aeExposure('stats'); rd0 = s2r.readMonoEXR('stats');
 if maxNumCompThreads ~= feature('numcores')
     % sums and means round differently with another thread count (bandW, the exposure's power mean)
     fprintf('[sequence] NOTE: maxNumCompThreads is %d on %d cores; the last bits of a frame depend on it\n', ...
@@ -151,6 +151,10 @@ if maxNumCompThreads ~= feature('numcores')
 end
 fprintf('[sequence] maxNumCompThreads %d; background steps for sequence frames %s\n', maxNumCompThreads, mat2str(async));
 endAsync = onCleanup(@() s2r.frameAsync('stop'));
+if async && ~strcmp(getenv('S2R_BAND_ASYNC'), '0')
+    % the read-ahead thread also sums the bands (s2r.readMonoEXR: checked against this thread as it goes)
+    s2r.frameAsync('reader', s2r.readMonoEXR('consts', radianceScale));
+end
 
 n = height(T);
 isKey = true(n, 1);
@@ -255,6 +259,10 @@ fprintf(['[sequence] auto-exposure: %d frames; %d by the replay, %d by the bisec
     '%d replays checked against the bisection, %d mismatches\n'], ae.calls - ae0.calls, ae.replay - ae0.replay, ...
     ae.fallback - ae0.fallback + ae.forced - ae0.forced, ae.fallback - ae0.fallback, ae.forced - ae0.forced, ...
     ae.checked - ae0.checked, ae.mismatch - ae0.mismatch);
+rd = s2r.readMonoEXR('stats');
+fprintf(['[sequence] band sums: %d frames; %d from the reading thread, %d of them checked against this thread, ', ...
+    '%d mismatches\n'], rd.frames - rd0.frames, rd.fromThread - rd0.fromThread, rd.checked - rd0.checked, ...
+    rd.mismatch - rd0.mismatch);
 fprintf('[sequence] wrote %s\n', outDir);
 end
 

@@ -1,4 +1,4 @@
-function [S, bandW, wave] = readMonoEXR(exrFile, radianceScale, pre)
+function [S, bandW, wave] = readMonoEXR(exrFile, radianceScale, pre, varargin)
 % s2r.readMonoEXR - the OV9281's QE-weighted signal straight from a pbrt radiance EXR, one band at a
 % time: S = radianceScale * sum_b photons_b * QE_b * band width (s2r.twinRender 'mono'), without
 % holding the band cube in double (a 2x supersampled keyframe's 61-band cube is ~3 GB in double).
@@ -6,44 +6,82 @@ function [S, bandW, wave] = readMonoEXR(exrFile, radianceScale, pre)
 % Same steps as s2r.readRadianceEXR (Energy2Quanta per band) + twinRender's mono collapse.
 %
 % pre (optional): the file's radiance bands already read by s2r.readMonoEXR('read', exrFile), e.g. on a
-% background thread while the previous frame was in the camera stage (s2r.frameAsync 'ahead'). The sums
-% below always run here, on the caller's thread: their last bits depend on MATLAB's thread count.
+% background thread while the previous frame was in the camera stage (s2r.frameAsync 'ahead').
+%
+% The band loop on the background thread (2026-12-19). S is element by element, so its bits do not depend
+% on the thread. bandW is 61 sums, whose last bits depend on how MATLAB splits a sum over its threads: on
+% a backgroundPool thread of R2026b that split is the main thread's (maxNumCompThreads is the same there;
+% measured identical, see docs). That is not documented, so it is checked while it is used:
+%   k   = s2r.readMonoEXR('consts', radianceScale)        main thread: each band's factor, as below
+%   pre = s2r.readMonoEXR('read', exrFile, k, keepBands)  any thread: bands read AND the loop run
+%   [S, bandW, wave] = s2r.readMonoEXR(exrFile, radianceScale, pre)
+% returns pre's S and bandW. When pre also carries the bands (keepBands: s2r.frameAsync asks for them on
+% the job's first frame and every S2R_BAND_CHECK-th, default 16; 1 = every frame), the loop is run again
+% here and compared bit for bit; on a difference this thread's result is used, a warning is printed and
+% the rest of the MATLAB session runs the loop here. S2R_BAND_ASYNC=0: always here.
+%   c = s2r.readMonoEXR('stats')   this session's counts: frames, fromThread, checked, mismatch
 %
 % Speed (2026-12-19, same bits): exrread decompresses the whole file on every call, so a frame of normal
 % size is read in ONE call (0.9 -> 0.4 s per frame) and the band loop walks the single-precision cube
 % exactly as before. Above cubeLimit bytes (2x keyframes: 1.1 GB in single) the bands are read 16 at a time
 % as before.
-if nargin == 2 && (ischar(exrFile) || isstring(exrFile)) && strcmp(exrFile, 'read')
-    S = readBands(radianceScale);                         % s2r.readMonoEXR('read', file) -> pre
-    return
+persistent C mainOnly
+if isempty(C), C = struct('frames', 0, 'fromThread', 0, 'checked', 0, 'mismatch', 0); mainOnly = false; end
+if ischar(exrFile) || isstring(exrFile)
+    switch char(exrFile)
+        case 'read'                                       % s2r.readMonoEXR('read', file[, consts, keepBands]) -> pre
+            if nargin >= 3
+                keep = nargin >= 4 && varargin{1};
+                S = readBands(radianceScale, pre, keep);
+            else
+                S = readBands(radianceScale, [], true);
+            end
+            return
+        case 'consts'                                     % main thread only (ISETCam)
+            S = struct('rs', radianceScale, 'c31', bandFactors(31, radianceScale), 'c61', bandFactors(61, radianceScale));
+            return
+        case 'stats'
+            S = C; S.threadOff = mainOnly || strcmp(getenv('S2R_BAND_ASYNC'), '0');
+            return
+    end
 end
+C.frames = C.frames + 1;
 if nargin < 3 || isempty(pre) || ~isstruct(pre) || ~strcmp(pre.file, exrFile)
-    pre = readBands(exrFile);
+    pre = readBands(exrFile, [], true);
 end
 rad = pre.rad;
 n = numel(rad);
 wave = 400:10:(400 + 10 * (n - 1));
-wq = qeTimesWidth(wave);                                  % QE x band width
-% Energy2Quanta's formula, written out: on a 2-D plane with one wavelength it pops an errordlg
-% ("row length equal to numWave") although the result is right
-e2q = 1e-9 * wave / (vcConstants('h') * vcConstants('c'));
-S = 0; bandW = zeros(n, 1);
-if ~isempty(pre.E)
-    E = pre.E; clear pre                                  % single, H x W x n: the whole file in one read
-    for b = 1:n
-        ph = double(E(:, :, b)) * (e2q(b) * radianceScale * wq(b));
-        bandW(b) = sum(ph(:));
-        S = S + ph;
+c = bandFactors(n, radianceScale);
+fromThread = isfield(pre, 'S') && ~isempty(pre.S) && isequal(pre.rs, radianceScale) && isequal(pre.c, c);
+if fromThread && isempty(pre.E)
+    S = pre.S; bandW = pre.bandW; C.fromThread = C.fromThread + 1;
+    return
+end
+if ~isempty(pre.E)                                        % single, H x W x n: the whole file in one read
+    [S, bandW] = bandLoop(pre.E, c);
+    if fromThread
+        C.checked = C.checked + 1;
+        if isequal(S, pre.S) && isequal(bandW, pre.bandW)
+            C.fromThread = C.fromThread + 1;
+        else
+            C.mismatch = C.mismatch + 1; mainOnly = true;
+            warning('s2r:readMonoEXR', ['the band sums of %s differ between the background thread and this one ', ...
+                '(S equal %d, %d of %d band sums differ). Using this thread''s, here and for the rest of this session. ', ...
+                'Please report this frame.'], exrFile, isequal(S, pre.S), nnz(bandW ~= pre.bandW), n);
+        end
     end
     return
 end
+clear pre
+S = 0; bandW = zeros(n, 1);
 chunk = 16;                % exrread decompresses the file once per call: read bands 16 at a time
 for b0 = 1:chunk:n
     bs = b0:min(b0 + chunk - 1, n);
     E = exrread(exrFile, Channels = string(rad(bs)'));   % single, H x W x numel(bs)
     for j = 1:numel(bs)
         b = bs(j);
-        ph = double(E(:, :, j)) * (e2q(b) * radianceScale * wq(b));
+        ph = double(E(:, :, j)) * c(b);
         bandW(b) = sum(ph(:));
         S = S + ph;
     end
@@ -51,9 +89,33 @@ for b0 = 1:chunk:n
 end
 end
 
-function pre = readBands(exrFile)
+function [S, bandW] = bandLoop(E, c)
+% S = sum over the bands of photons x QE x band width x radiance scale, and each band's sum. The same
+% code on either thread.
+n = size(E, 3);
+S = 0; bandW = zeros(n, 1);
+for b = 1:n
+    ph = double(E(:, :, b)) * c(b);
+    bandW(b) = sum(ph(:));
+    S = S + ph;
+end
+end
+
+function c = bandFactors(n, radianceScale)
+% each band's factor on the EXR's radiance: Energy2Quanta x radiance scale x (QE x band width)
+wave = 400:10:(400 + 10 * (n - 1));
+wq = qeTimesWidth(wave);                                  % QE x band width
+% Energy2Quanta's formula, written out: on a 2-D plane with one wavelength it pops an errordlg
+% ("row length equal to numWave") although the result is right
+e2q = 1e-9 * wave / (vcConstants('h') * vcConstants('c'));
+c = zeros(1, n);
+for b = 1:n, c(b) = e2q(b) * radianceScale * wq(b); end
+end
+
+function pre = readBands(exrFile, k, keep)
 % The file's radiance channel names and, when the cube is small enough, all bands in one exrread call.
-% No arithmetic: safe on any thread (s2r.frameAsync 'ahead').
+% With k (s2r.readMonoEXR 'consts') also the band loop; the bands themselves are then returned only when
+% keep is set. No ISETCam call: safe on a backgroundPool thread (s2r.frameAsync 'ahead').
 cubeLimit = 600e6;                                        % bytes in single; a 1344x840x61 frame is 275e6
 info = exrinfo(exrFile);
 names = info.ChannelInfo.Properties.RowNames;
@@ -66,6 +128,11 @@ pre = struct('file', exrFile, 'rad', {rad}, 'E', []);
 dw = double(info.DataWindow);                             % [xmin ymin xmax ymax]
 if 4 * (dw(3) - dw(1) + 1) * (dw(4) - dw(2) + 1) * n <= cubeLimit
     pre.E = exrread(exrFile, Channels = string(rad'));
+    if ~isempty(k)
+        pre.rs = k.rs; pre.c = k.(sprintf('c%d', n));
+        [pre.S, pre.bandW] = bandLoop(pre.E, pre.c);
+        if ~keep, pre.E = []; end
+    end
 end
 end
 
