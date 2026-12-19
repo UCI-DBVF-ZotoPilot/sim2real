@@ -43,6 +43,10 @@ arguments
     opts.previewAsync (1,1) logical = false  % mono: write 1_scene_radiance.png and 2_sensor_dn.png on
                                              % background threads; T.preview holds their futures and the
                                              % caller must wait for them (s2r.frameAsync 'mjpeg' does)
+    opts.aeAsync (1,1) logical = false   % stop before the exposure: the search (s2r.aeExposure 'start') runs on
+                                         % a background thread, and T is only T.finish, a function that
+                                         % does the rest of the frame (exposure taken, sensor with its noise
+                                         % draws, DN image) and returns the usual T, and T.aeJob
 end
 % writeOnly (s2r.renderPayloadPoses sequence mode): sets the render's spp, overscan resolution and fov,
 % writes the scene, restores the recipe and returns; the frames are then rendered by one pbrt process
@@ -61,6 +65,11 @@ end
 % integrates a single wavelength with bin width 1), and the blur uses one Gaussian with the
 % signal-weighted mean variance of the per-band sigmas. Warp, optics and sensor then run on one plane.
 % 1_scene_radiance.png becomes a grey preview of that signal.
+% opts.aeAsync (2026-12-19): the frame in two halves. Everything up to the optical image and the exposure
+% search's start runs in this call; T.finish() runs the rest. A caller can so start the next frame's first
+% half while this frame's exposure is searched on a background thread (s2r.renderPayloadPoses). The first
+% half draws no random numbers; the second halves must be called in frame order. Same numbers either way:
+% without aeAsync the same second half is called here at once.
 P = s2r.paths();
 if ~isfolder(outDir), mkdir(outDir); end
 W = opts.W; H = opts.H;
@@ -265,8 +274,10 @@ if opts.toneCurve
     blackDN = TC.black;
     fwell = sensorGet(sensor, 'pixel well capacity');
     sPerE = 256 / fwell / (256 - blackDN) * sClip * opts.sGain;   % electrons -> s (x analog gain)
-    gam = @(z) 255 * (z / 255) .^ (100 / opts.gamma);    % GAMMA control on top of the default curve
 end
+tc = struct();
+if opts.toneCurve, tc = struct('sN', sN, 'zN', zN, 'sClip', sClip, 'blackDN', blackDN); end
+aeJob = [];
 if isempty(opts.exposure_s)
     qe = sensorGet(sensor, 'spectral qe');               % pixel QE x colour filter x IR filter
     rate = sum(oiGet(oi, 'photons') .* reshape(qe(:), 1, 1, []), 3) * oiGet(oi, 'binwidth') * ...
@@ -279,11 +290,39 @@ if isempty(opts.exposure_s)
         % alone is ~156 DN, above the target, so metering after GAMMA would drive t to 0)
         % s2r.aeExposure: that bisection (50 steps on [1e-7, 1] s), or the same result bit for bit from
         % fewer full-frame evaluations
-        opts.exposure_s = s2r.aeExposure(rate, sN, zN, sPerE, sClip, opts.aePower, opts.aeTarget);
+        if opts.aeAsync
+            aeJob = s2r.aeExposure('start', rate, sN, zN, sPerE, sClip, opts.aePower, opts.aeTarget);
+        else
+            opts.exposure_s = s2r.aeExposure(rate, sN, zN, sPerE, sClip, opts.aePower, opts.aeTarget);
+        end
     else
         opts.exposure_s = 0.6 * sensorGet(sensor, 'pixel well capacity') / median(rate(:));
     end
+    clear rate
 end
+B = struct();                                             % what the second half needs
+B.scene = scene; B.oi = oi; B.sensor = sensor; B.opts = opts; B.tc = tc; B.H = H; B.W = W; B.outDir = outDir;
+B.preview = preview; B.z = z; B.sigma_px = sigma_px; B.exr = exr; B.imageScale = imageScale; B.aeJob = aeJob;
+if opts.aeAsync
+    T = struct('finish', @() secondHalf(B));
+    T.aeJob = aeJob;
+    return
+end
+T = secondHalf(B);
+end
+
+function T = secondHalf(B)
+% From the exposure on: the sensor (its noise draws are here), the dark fixed pattern, the tone curve, the
+% DN image. The statements are s2r.twinRender's own, moved here unchanged.
+P = s2r.paths();
+scene = B.scene; oi = B.oi; sensor = B.sensor; opts = B.opts; H = B.H; W = B.W; outDir = B.outDir;
+preview = B.preview; z = B.z; sigma_px = B.sigma_px; exr = B.exr; imageScale = B.imageScale;
+if opts.toneCurve
+    sN = B.tc.sN; zN = B.tc.zN; sClip = B.tc.sClip; blackDN = B.tc.blackDN;
+    gam = @(z) 255 * (z / 255) .^ (100 / opts.gamma);    % GAMMA control on top of the default curve
+end
+if ~isempty(B.aeJob), opts.exposure_s = s2r.aeExposure('take', B.aeJob); end
+clear B
 sensor = sensorSet(sensor, 'exp time', opts.exposure_s);
 sensor = sensorCompute(sensor, oi);
 % Dark fixed pattern MEASURED on this B0332 (s2r.measure.analyze_dark, 80 dark frames at gain 0):
