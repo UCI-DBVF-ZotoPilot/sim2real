@@ -33,24 +33,38 @@ function [t, st] = aeExposure(rate, sN, zN, sPerE, sClip, p, target)
 %                 1 = every call, 0 = never). On a difference: the bisection's value is used, a warning is
 %                 printed, and this MATLAB session stays on the bisection.
 % st: evaluation counts (nSearch, nCert, nReplay), fallback, checked, mismatch.
-persistent nCall bisectOnly
-if isempty(nCall), nCall = 0; bisectOnly = false; end
-nCall = nCall + 1;
+%
+%   c = s2r.aeExposure('stats')   this session's counts so far: calls, replay (result from the replay),
+%                                 fallback (replay not certified: bisection), forced (S2R_AE=bisect, or after
+%                                 a mismatch), checked (replay compared with the bisection), mismatch.
+persistent nCall bisectOnly C
+if isempty(nCall)
+    nCall = 0; bisectOnly = false;
+    C = struct('calls', 0, 'replay', 0, 'fallback', 0, 'forced', 0, 'checked', 0, 'mismatch', 0);
+end
+if ischar(rate) || isstring(rate)
+    if ~strcmp(rate, 'stats'), error('s2r:aeExposure', 'unknown command %s', rate); end
+    t = C; st = [];
+    return
+end
+nCall = nCall + 1; C.calls = C.calls + 1;
 r = rate(:);
 zOf = @(t) interp1(sN, zN, min(r * t * sPerE, sClip), 'linear');   % twinRender's expressions, unchanged
 pm = @(t) mean(zOf(t) .^ p) ^ (1 / p);
 st = struct('nSearch', 0, 'nCert', 0, 'nReplay', 0, 'fallback', false, 'checked', false, 'mismatch', false);
 if bisectOnly || strcmpi(getenv('S2R_AE'), 'bisect')
     [t, st.nReplay] = bisect(pm, target); st.fallback = true;
+    C.forced = C.forced + 1;
     return
 end
 [t, st] = replay(pm, r, sN, zN, sPerE, sClip, p, target, st);
+if st.fallback, C.fallback = C.fallback + 1; else, C.replay = C.replay + 1; end
 every = str2double(getenv('S2R_AE_CHECK')); if isnan(every), every = 16; end
 if ~st.fallback && every > 0 && mod(nCall - 1, every) == 0
-    st.checked = true;
+    st.checked = true; C.checked = C.checked + 1;
     t0 = bisect(pm, target);
     if ~isequal(t, t0)
-        st.mismatch = true; bisectOnly = true;
+        st.mismatch = true; bisectOnly = true; C.mismatch = C.mismatch + 1;
         warning('s2r:aeExposure', ['auto-exposure replay gave %.17g s, the bisection %.17g s (call %d). Using the ', ...
             'bisection''s value and the bisection for the rest of this session. Please report this frame.'], t, t0, nCall);
         t = t0;

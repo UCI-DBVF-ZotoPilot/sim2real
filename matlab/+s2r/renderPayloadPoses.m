@@ -139,14 +139,17 @@ restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 % Same-output speed-ups of the frame loop (2026-12-19, s2r.frameAsync): EXRs read ahead on a background
 % thread, the preview PNG written on one, the MJPEG stage in one Python process for the whole job. The
 % camera stage itself stays on the main thread in frame order (same numbers, same noise draws).
-% S2R_FRAME_ASYNC=0 runs every step in line as before.
-async = opts.Mono && ~strcmp(getenv('S2R_FRAME_ASYNC'), '0');
+% Only for frames that come from pbrt's sequence mode, and not in keyframe jobs (KeyEvery > 0): those are
+% the paths tested at job level. Every other frame runs each step in line as before, and so does
+% everything with S2R_FRAME_ASYNC=0.
+async = opts.Mono && opts.Sequence && opts.KeyEvery == 0 && ~strcmp(getenv('S2R_FRAME_ASYNC'), '0');
+ae0 = s2r.aeExposure('stats');
 if maxNumCompThreads ~= feature('numcores')
     % sums and means round differently with another thread count (bandW, the exposure's power mean)
     fprintf('[sequence] NOTE: maxNumCompThreads is %d on %d cores; the last bits of a frame depend on it\n', ...
         maxNumCompThreads, feature('numcores'));
 end
-fprintf('[sequence] maxNumCompThreads %d; background steps %s\n', maxNumCompThreads, mat2str(async));
+fprintf('[sequence] maxNumCompThreads %d; background steps for sequence frames %s\n', maxNumCompThreads, mat2str(async));
 endAsync = onCleanup(@() s2r.frameAsync('stop'));
 
 n = height(T);
@@ -247,16 +250,22 @@ for i = order(:)'
 end
 s2r.frameAsync('finish');
 clear endAsync
+ae = s2r.aeExposure('stats');
+fprintf(['[sequence] auto-exposure: %d frames; %d by the replay, %d by the bisection (%d not certified, %d forced); ', ...
+    '%d replays checked against the bisection, %d mismatches\n'], ae.calls - ae0.calls, ae.replay - ae0.replay, ...
+    ae.fallback - ae0.fallback + ae.forced - ae0.forced, ae.fallback - ae0.fallback, ae.forced - ae0.forced, ...
+    ae.checked - ae0.checked, ae.mismatch - ae0.mismatch);
 fprintf('[sequence] wrote %s\n', outDir);
 end
 
 function doFrame(c, i, thisR, exr, pre)
 % One frame: pbrt (exr '': render it here; else the sequence's EXR, rendered from thisR's scene) or the
 % keyframe warp, then the camera stage and pose.json. Same steps and order as before sequence mode.
-% pre: the EXR's bands when s2r.renderLocal read them ahead ([] = read here). With c.async the preview
-% PNG is written on a background thread and the MJPEG stage answers later (s2r.frameAsync); the files
-% and their contents are the same, and 3_mjpeg.png still appears last.
+% pre: the EXR's bands when s2r.renderLocal read them ahead ([] = read here). For a sequence frame with
+% c.async the preview PNG is written on a background thread and the MJPEG stage answers later
+% (s2r.frameAsync); the files and their contents are the same, and 3_mjpeg.png still appears last.
 if c.async, s2r.frameAsync('drain'); end
+bg = c.async && ~isempty(exr);                           % frames rendered here, one by one: every step in line
 T = c.T; opts = c.opts; at = c.at; isKey = c.isKey; keyIdx = c.keyIdx; W = c.W; H = c.H; outDir = c.outDir;
 name = sprintf('f%04d', T.frame(i));
 fDir = fullfile(outDir, name);
@@ -281,7 +290,7 @@ else
 end
 if isKey(i)
     ra = renderArgs(c, i, fDir, dist);
-    R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr, 'exrData', pre, 'previewAsync', c.async);
+    R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr, 'exrData', pre, 'previewAsync', bg);
 else
     a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
     tw = tic;
@@ -296,7 +305,7 @@ else
     fprintf('[warp] f%04d + f%04d (u %.2f): %.1f s; both %.4f, one %.4f (disagree %.4f), filled %.4f\n', ...
         T.frame(a), T.frame(b), u, tWarp, info.both, info.one, info.disagree, info.filled);
     R = s2r.twinRender(thisR, fDir, c.base{:}, 'distance_m', dist, ...
-        'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave), 'previewAsync', c.async);
+        'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
     meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
 end
 meta.optics_image_scale = R.optics_image_scale;          % 1: geometry-neutral optics (absent = before 2026-12-14)
@@ -304,7 +313,7 @@ if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [c.el c.az c.meta0lux]; 
 if ~isempty(opts.Drone), meta.drone_include = dFile; end
 writePose(fDir, T, i, cam, up, to, at, c.lift, c.g, opts, R.exposure_s, c.radianceScale, meta);
 if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
-if c.async
+if bg
     preview = []; if isfield(R, 'preview'), preview = R.preview; end
     s2r.frameAsync('mjpeg', fullfile(fDir, '2_sensor_dn.png'), preview);
 else
