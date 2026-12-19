@@ -40,8 +40,9 @@ arguments
     opts.keySS (1,1) double {mustBeInteger, mustBePositive} = 1   % saveKey: render at keySS x, spp / keySS^2
     opts.writeOnly (1,1) logical = false % sequences: only write the scene exactly as a render would (piWrite)
     opts.exrData = []                    % mono: opts.exr's bands, already read (s2r.readMonoEXR 'read')
-    opts.previewAsync (1,1) logical = false  % mono: write 1_scene_radiance.png on a background thread; the
-                                             % caller must wait for T.preview (s2r.frameAsync 'mjpeg' does)
+    opts.previewAsync (1,1) logical = false  % mono: write 1_scene_radiance.png and 2_sensor_dn.png on
+                                             % background threads; T.preview holds their futures and the
+                                             % caller must wait for them (s2r.frameAsync 'mjpeg' does)
 end
 % writeOnly (s2r.renderPayloadPoses sequence mode): sets the render's spp, overscan resolution and fov,
 % writes the scene, restores the recipe and returns; the frames are then rendered by one pbrt process
@@ -310,13 +311,18 @@ else
     sensor = sensorSet(sensor, 'dv', round(v / vs * 256));   % ISETCam's quantizer (analog2digital.m)
     dn = min(sensorGet(sensor, 'dv'), 255);                % ISETCam can return 256 (step = swing/2^8)
 end
-imwrite(uint8(dn), fullfile(outDir, '2_sensor_dn.png'));
+if opts.mono && opts.previewAsync
+    % (the PNG's compression is 0.08 s; the pixels are final here, nothing below reads the file)
+    preview(end + 1) = parfeval(backgroundPool, @imwrite, 0, uint8(dn), fullfile(outDir, '2_sensor_dn.png'));
+else
+    imwrite(uint8(dn), fullfile(outDir, '2_sensor_dn.png'));
+end
 
 fprintf('[twin] distance %.2f m: blur sigma %.2f px; scene mean %.0f cd/m2; exposure %.3f ms; DN mean %.1f [%d %d]\n', ...
     z, sigma_px, sceneGet(scene, 'mean luminance'), 1000 * opts.exposure_s, mean(dn(:)), min(dn(:)), max(dn(:)));
 T = struct('scene', scene, 'oi', oi, 'sensor', sensor, 'dn', dn, 'sigma_px', sigma_px, ...
     'exposure_s', opts.exposure_s, 'exr', exr, 'optics_image_scale', imageScale);
-if ~isempty(preview), T.preview = preview; end            % previewAsync: the PNG write's future
+if ~isempty(preview), T.preview = preview; end            % previewAsync: the two PNG writes' futures
 end
 
 function previewPng(warped, file)

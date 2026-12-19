@@ -1,18 +1,25 @@
 function varargout = frameAsync(cmd, varargin)
 % s2r.frameAsync - the parts of a sequence frame that run beside MATLAB's main thread
 % (s2r.renderPayloadPoses, s2r.renderLocal 'sequence'). None of them computes anything the frame's
-% numbers depend on: they read a finished EXR, write a preview PNG, and run the MJPEG stage in one
-% long-lived Python process instead of one process per frame. Same files, same bytes; the camera stage
-% itself (sums, blur, exposure, noise draws) stays on the main thread, in frame order.
+% numbers depend on: they read a finished EXR, write the frame's two PNGs, and run the MJPEG stage in one
+% long-lived Python process instead of one process per frame. Same files, same pixels; the camera stage
+% itself (blur, exposure, noise draws) stays on the main thread, in frame order. One exception, checked
+% while it is used: the EXR's band loop may run on the reading thread (s2r.readMonoEXR).
 %
-%   s2r.frameAsync('mjpeg', dnPng, preview)  MJPEG stage for a written 2_sensor_dn.png. Waits first for the
-%                                            frame's preview future (T.preview of s2r.twinRender
-%                                            'previewAsync'; [] = none) and raises its error, so
-%                                            3_mjpeg.png, the file that marks a frame as done, can never
-%                                            exist before the frame's other files are complete. Then
-%                                            sends the request and returns; a failed encode is a warning
-%                                            (as s2r.mjpegStage), reported by a later 'drain'.
-%   s2r.frameAsync('drain')                  collect the answers that have arrived (never blocks)
+%   s2r.frameAsync('mjpeg', dnPng, futs)     MJPEG stage for 2_sensor_dn.png. futs: the futures of the
+%                                            frame's image files (T.preview of s2r.twinRender
+%                                            'previewAsync': the preview PNG and the DN PNG; [] = none).
+%                                            Returns at once. The request goes to the Python process
+%                                            only when those futures have finished without error (at a
+%                                            later 'mjpeg', 'drain', 'flush' or 'finish'; their error is
+%                                            raised there), and requests go in frame order, so 3_mjpeg.png,
+%                                            the file that marks a frame as done, can never exist before
+%                                            the frame's other files are complete. A failed encode is a
+%                                            warning (as s2r.mjpegStage), reported by a later 'drain'.
+%   s2r.frameAsync('drain')                  send what is ready, collect the answers that have arrived
+%                                            (never blocks)
+%   s2r.frameAsync('reader', k)              k = s2r.readMonoEXR('consts', radianceScale): the 'ahead'
+%                                            reads from now on also run the band loop ([] = bands only)
 %   s2r.frameAsync('flush')                  wait for every answer (120 s at most, then the one-process path)
 %   s2r.frameAsync('finish')                 the same, then end the Python process
 %   s2r.frameAsync('stop')                   error exits (onCleanup): cancel read-aheads, short wait, end
@@ -27,43 +34,32 @@ function varargout = frameAsync(cmd, varargin)
 % with s2r.mjpegStage (one process each, as before) and the rest of the session uses that path.
 persistent Q
 if isempty(Q)
-    Q = struct('proc', [], 'in', [], 'out', [], 'pending', {{}}, 'noServer', false, 'ahead', {{}});
+    Q = struct('proc', [], 'in', [], 'out', [], 'pending', {{}}, 'noServer', false, 'ahead', {{}}, ...
+        'waiting', {{}}, 'reader', []);
 end
 switch cmd
     case 'mjpeg'
-        [dnPng, preview] = varargin{:};
-        if ~isempty(preview)
-            if ~wait(preview, 'finished', 120)
-                cancel(preview);
-                error('s2r:frameAsync', 'the preview image beside %s was not written within 120 s', dnPng);
-            end
-            if ~isempty(preview.Error)
-                error('s2r:frameAsync', 'the preview image beside %s was not written: %s', dnPng, preview.Error.message);
-            end
-        end
+        [dnPng, futs] = varargin{:};
+        Q.waiting{end + 1} = struct('png', dnPng, 'futs', {futs}, 't0', tic);
         Q = drain(Q);
-        if isempty(Q.proc) && ~Q.noServer, Q = startServer(Q); end
-        if ~isempty(Q.proc)
-            try
-                Q.in.write([dnPng newline]); Q.in.flush();
-                Q.pending{end + 1} = dnPng;
-                return
-            catch e
-                Q = serverLost(Q, e.message);
-            end
-        end
-        s2r.mjpegStage(dnPng);
+        Q = promote(Q);
     case 'drain'
         Q = drain(Q);
+        Q = promote(Q);
+    case 'reader'
+        Q.reader = varargin{1};
     case 'flush'
         Q = finish(Q, 120, true, false);
     case 'finish'
         Q = finish(Q, 120, true, true);
+        Q.reader = [];
     case 'stop'
         for k = 1:numel(Q.ahead)
             try, cancel(Q.ahead{k}); catch, end
         end
         Q.ahead = {};
+        Q.waiting = {};                                   % their frames are not marked done: redone on a rerun
+        Q.reader = [];
         try
             Q = finish(Q, 15, false, true);
         catch e
@@ -72,7 +68,13 @@ switch cmd
         end
     case 'ahead'
         [logf, statf, j] = varargin{:};
-        fut = parfeval(backgroundPool, @aheadRead, 1, logf, statf, j, 3600);
+        k = Q.reader; keep = true;
+        if ~isempty(k)
+            st = s2r.readMonoEXR('stats');
+            every = str2double(getenv('S2R_BAND_CHECK')); if isnan(every), every = 16; end
+            if st.threadOff, k = []; else, keep = every > 0 && mod(j - 1, every) == 0; end
+        end
+        fut = parfeval(backgroundPool, @aheadRead, 1, logf, statf, j, 3600, k, keep);
         live = cellfun(@(f) ~strcmp(f.State, 'finished'), Q.ahead);
         Q.ahead = [Q.ahead(live), {fut}];
         varargout{1} = fut;
@@ -89,7 +91,8 @@ switch cmd
         end
         varargout{1} = pre;
     case 'state'                                          % for tests
-        varargout{1} = struct('server', ~isempty(Q.proc), 'pending', numel(Q.pending), 'noServer', Q.noServer);
+        varargout{1} = struct('server', ~isempty(Q.proc), 'pending', numel(Q.pending), 'noServer', Q.noServer, ...
+            'waiting', numel(Q.waiting));
     otherwise
         error('s2r:frameAsync', 'unknown command %s', cmd);
 end
@@ -125,6 +128,42 @@ catch e
 end
 end
 
+function Q = promote(Q)
+% send the MJPEG requests whose image files are written, in frame order; stop at the first that is not
+while ~isempty(Q.waiting)
+    w = Q.waiting{1};
+    for k = 1:numel(w.futs)
+        if ~any(strcmp(w.futs(k).State, {'finished', 'failed'}))
+            if toc(w.t0) > 120
+                error('s2r:frameAsync', 'an image file beside %s was not written within 120 s', w.png);
+            end
+            return
+        end
+    end
+    for k = 1:numel(w.futs)
+        if ~isempty(w.futs(k).Error)
+            error('s2r:frameAsync', 'an image file beside %s was not written: %s', w.png, w.futs(k).Error.message);
+        end
+    end
+    Q.waiting(1) = [];
+    Q = send(Q, w.png);
+end
+end
+
+function Q = send(Q, dnPng)
+if isempty(Q.proc) && ~Q.noServer, Q = startServer(Q); end
+if ~isempty(Q.proc)
+    try
+        Q.in.write([dnPng newline]); Q.in.flush();
+        Q.pending{end + 1} = dnPng;
+        return
+    catch e
+        Q = serverLost(Q, e.message);
+    end
+end
+s2r.mjpegStage(dnPng);
+end
+
 function Q = drain(Q)
 if isempty(Q.proc), return; end
 try
@@ -155,6 +194,11 @@ end
 
 function Q = finish(Q, maxWait, redo, close)
 t0 = tic;
+while ~isempty(Q.waiting)                                 % image files still being written: send as they finish
+    Q = drain(Q);
+    Q = promote(Q);                                       % (raises a failed or 120 s late write)
+    if ~isempty(Q.waiting), pause(0.002); end
+end
 while ~isempty(Q.proc) && ~isempty(Q.pending)
     Q = drain(Q);
     if isempty(Q.proc) || isempty(Q.pending), break; end
@@ -195,9 +239,10 @@ end
 Q.proc = []; Q.in = []; Q.out = []; Q.pending = {};
 end
 
-function pre = aheadRead(logf, statf, j, maxWait)
+function pre = aheadRead(logf, statf, j, maxWait, k, keep)
 % (background thread) wait for the j-th finished-frame line of pbrt's sequence log, then read that EXR's
-% radiance bands. No arithmetic here. Ends empty when pbrt has ended without that line.
+% radiance bands and, with k (s2r.readMonoEXR 'consts'), run its band loop; keep: return the bands too,
+% for the main thread's check. Ends empty when pbrt has ended without that line.
 pre = [];
 t0 = tic;
 while toc(t0) < maxWait
@@ -207,7 +252,11 @@ while toc(t0) < maxWait
         tok = regexp(fileread(logf), '\[s2r-seq\] frame (\d+)/\d+ (\S+) object', 'tokens');
     end
     if numel(tok) >= j
-        pre = s2r.readMonoEXR('read', tok{j}{2});
+        if isempty(k)
+            pre = s2r.readMonoEXR('read', tok{j}{2});
+        else
+            pre = s2r.readMonoEXR('read', tok{j}{2}, k, keep);
+        end
         return
     end
     if ended, return; end
