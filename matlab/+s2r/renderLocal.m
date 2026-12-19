@@ -97,7 +97,7 @@ if ~isempty(exe)
     inFlight = str2double(getenv('PBRT_S2R_SAMPLES_IN_FLIGHT'));
     if isnan(inFlight) || inFlight < 1, inFlight = 1; end
     inFlight = round(inFlight);
-    % Sequences (S2R_LINT_CACHE=1, set by s2r.renderPayloadPoses): frames differ only in the camera
+    % Sequences (S2R_LINT_CACHE set by s2r.renderPayloadPoses, one value per job): frames differ only in the camera
     % LookAt, which changes neither the features nor the memory/time estimate the lint checks, so a
     % passed lint is reused while everything else (other scene files' names and sizes, the main file
     % without LookAt, exe, bands, queue cap) is unchanged. Host and GPU preflights still run per frame.
@@ -117,8 +117,9 @@ if ~isempty(exe)
     end
     if isempty(lintCache), lintCache = containers.Map(); end
     lintKey = '';
-    if strcmp(getenv('S2R_LINT_CACHE'), '1')
-        lintKey = lintCacheKey(sceneDir, base, exe, bands, maxSamples * inFlight);  % K changes the estimate
+    lintScope = getenv('S2R_LINT_CACHE');                 % '1', or one value per job (s2r.renderPayloadPoses):
+    if ~isempty(lintScope) && ~strcmp(lintScope, '0')     % a lint is reused only under the value it passed under
+        lintKey = [lintCacheKey(sceneDir, base, exe, bands, maxSamples * inFlight) '|' lintScope];  % K changes the estimate
     end
     if ~isempty(lintKey) && isKey(lintCache, lintKey)
         hit = lintCache(lintKey);

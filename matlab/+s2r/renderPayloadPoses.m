@@ -131,10 +131,12 @@ lights = s2r.sunSkyLights(sunDir, meta.sky_fraction * sind(el) / pi);
 wrefOut = ''; if ~strcmp(sceneName, 'payload_grass'), wrefOut = [sceneName '_whiteref']; end
 radianceScale = s2r.whiteReferenceScale(sceneDir, meta, lights, wrefOut);
 copyfile(trajectoryCsv, fullfile(outDir, 'trajectory.csv'));
-% frames differ only in the camera: let s2r.renderLocal reuse the first frame's passed lint
-oldLintCache = getenv('S2R_LINT_CACHE');
-setenv('S2R_LINT_CACHE', '1');
-restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
+% frames differ only in the camera: let s2r.renderLocal reuse the first frame's passed lint. Each call
+% here uses a value of its own, and s2r.renderLocal reuses a lint only under the same value: a second job
+% in the same MATLAB session (s2r.renderJobs) is linted again, as a job in a session of its own is.
+hadLintCache = isenv('S2R_LINT_CACHE'); oldLintCache = getenv('S2R_LINT_CACHE');
+setenv('S2R_LINT_CACHE', sprintf('job %d %s', feature('getpid'), char(java.util.UUID.randomUUID())));
+restoreLint = onCleanup(@() restoreEnv('S2R_LINT_CACHE', hadLintCache, oldLintCache));
 
 % Same-output speed-ups of the frame loop (2026-12-19, s2r.frameAsync): EXRs read ahead on a background
 % thread, the preview PNG written on one, the MJPEG stage in one Python process for the whole job. The
@@ -337,6 +339,12 @@ else
     s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
     if ~isempty(exr) && isfile(exr), delete(exr); end    % sequence EXRs: one per frame, ~110 MB each
 end
+end
+
+function restoreEnv(name, had, value)
+% back to what it was: unset again when it was not set (an empty value would still be listed by getenv(),
+% which s2r.whiteReferenceScale's reuse key reads)
+if had, setenv(name, value); else, unsetenv(name); end
 end
 
 function s = lookAtText(thisR)
