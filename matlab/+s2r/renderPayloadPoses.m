@@ -152,15 +152,20 @@ async = opts.Mono && opts.Sequence && opts.KeyEvery == 0 && ~strcmp(getenv('S2R_
 nBg = 0;
 try, bp = backgroundPool; nBg = bp.NumWorkers; catch, end
 async = async && nBg >= 3;
+% The exposure search of a sequence frame beside the next frame's warp and blur (s2r.twinRender 'aeAsync',
+% s2r.aeExposure 'start' / 'take'; doFrame below): one more background task per frame. The noise draws
+% stay on this thread, in frame order. S2R_AE_ASYNC=0: the search on this thread, as before.
+aeAsync = async && nBg >= 4 && ~strcmp(getenv('S2R_AE_ASYNC'), '0');
 ae0 = s2r.aeExposure('stats'); rd0 = s2r.readMonoEXR('stats');
 if maxNumCompThreads ~= feature('numcores')
     % sums and means round differently with another thread count (bandW, the exposure's power mean)
     fprintf('[sequence] NOTE: maxNumCompThreads is %d on %d cores; the last bits of a frame depend on it\n', ...
         maxNumCompThreads, feature('numcores'));
 end
-fprintf('[sequence] maxNumCompThreads %d; backgroundPool workers %d; background steps for sequence frames %s\n', ...
-    maxNumCompThreads, nBg, mat2str(async));
-endAsync = onCleanup(@() s2r.frameAsync('stop'));
+fprintf('[sequence] maxNumCompThreads %d; backgroundPool workers %d; background steps for sequence frames %s, exposure search among them %s\n', ...
+    maxNumCompThreads, nBg, mat2str(async), mat2str(aeAsync));
+pendingFrame('drop');
+endAsync = onCleanup(@() stopAsync());
 if async && ~strcmp(getenv('S2R_BAND_ASYNC'), '0')
     % the read-ahead thread also sums the bands (s2r.readMonoEXR: checked against this thread as it goes)
     s2r.frameAsync('reader', s2r.readMonoEXR('consts', radianceScale));
@@ -181,7 +186,7 @@ order = [keyIdx; find(~isKey)];
 c = struct('T', T, 'at', at, 'zRing', zRing, 'outDir', outDir, 'opts', opts, 'isKey', isKey, 'order', order, ...
     'n', n, 'base', {base}, 'keyIdx', keyIdx, 'W', W, 'H', H, 'el', el, 'az', az, 'meta0lux', meta0lux, ...
     'lift', lift, 'g', g, 'radianceScale', radianceScale, 'sceneDir', sceneDir, 'sceneName', sceneName, ...
-    'lights', {lights}, 'async', async);
+    'lights', {lights}, 'async', async, 'aeAsync', aeAsync);
 
 if opts.Sequence && ~isfile(p.stopFile) && ~strcmpi(getenv('PBRT_EXE'), 'docker') && ~strcmpi(getenv('PBRT_DEVICE'), 'cpu')
     todo = keyIdx(arrayfun(@(i) ~isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), keyIdx));
@@ -222,10 +227,11 @@ if opts.Sequence && ~isfile(p.stopFile) && ~strcmpi(getenv('PBRT_EXE'), 'docker'
         fprintf('\n[sequence] one pbrt process for %d frames (%s)\n', numel(todo), framesFile);
         if async
             s2r.renderLocal(thisR, 'sequence', framesFile, 'readAhead', true, ...
-                'onFrame', @(k, exr, pre) doFrame(c, todo(k), thisR, exr, pre));
+                'onFrame', @(k, exr, pre) doFrame(c, todo(k), thisR, exr, pre), 'onIdle', @() pendingFrame('ready'));
         else
             s2r.renderLocal(thisR, 'sequence', framesFile, 'onFrame', @(k, exr) doFrame(c, todo(k), thisR, exr, []));
         end
+        pendingFrame('finish');                         % the last frame's second half
         s2r.frameAsync('flush');                        % every 3_mjpeg.png is there before "done" is tested below
         if ~any(arrayfun(@(i) isfile(fullfile(outDir, sprintf('f%04d', T.frame(i)), '3_mjpeg.png')), todo)) && ~isfile(p.stopFile)
             warning('s2r.renderPayloadPoses: no frame came back from pbrt''s sequence mode (an exe without it?); rendering per frame');
@@ -262,13 +268,15 @@ for i = order(:)'
         end
     end
 end
+pendingFrame('finish');
 s2r.frameAsync('finish');
 clear endAsync
 ae = s2r.aeExposure('stats');
 fprintf(['[sequence] auto-exposure: %d frames; %d by the replay, %d by the bisection (%d not certified, %d forced); ', ...
-    '%d replays checked against the bisection, %d mismatches\n'], ae.calls - ae0.calls, ae.replay - ae0.replay, ...
+    '%d replays checked against the bisection, %d mismatches; %d searched on a background thread (each with one ', ...
+    'power mean taken again here), %d thread mismatches\n'], ae.calls - ae0.calls, ae.replay - ae0.replay, ...
     ae.fallback - ae0.fallback + ae.forced - ae0.forced, ae.fallback - ae0.fallback, ae.forced - ae0.forced, ...
-    ae.checked - ae0.checked, ae.mismatch - ae0.mismatch);
+    ae.checked - ae0.checked, ae.mismatch - ae0.mismatch, ae.thread - ae0.thread, ae.threadMismatch - ae0.threadMismatch);
 rd = s2r.readMonoEXR('stats');
 fprintf(['[sequence] band sums: %d frames; %d from the reading thread (%d with one band summed again here, ', ...
     '%d checked in full against this thread), %d mismatches\n'], rd.frames - rd0.frames, ...
@@ -282,17 +290,26 @@ function doFrame(c, i, thisR, exr, pre)
 % pre: the EXR's bands when s2r.renderLocal read them ahead ([] = read here). For a sequence frame with
 % c.async the preview PNG is written on a background thread and the MJPEG stage answers later
 % (s2r.frameAsync); the files and their contents are the same, and 3_mjpeg.png still appears last.
+% With c.aeAsync such a frame runs in two halves (s2r.twinRender 'aeAsync'): up to its optical image here,
+% its exposure search then runs on a background thread, and the rest (frameRest: the sensor with the noise
+% draws, the DN image, pose.json, the MJPEG request) when the NEXT frame's first half is done, or earlier
+% when this thread has nothing to do (pendingFrame 'ready', called by s2r.renderLocal while it waits for
+% pbrt). The second halves run in frame order, so the noise draws are in the order they always had; a
+% frame's two log lines ('[sequence] k/n' and '[twin]') are printed together at its second half.
 if c.async, s2r.frameAsync('drain'); end
 bg = c.async && ~isempty(exr);                           % frames rendered here, one by one: every step in line
+two = bg && c.aeAsync && c.isKey(i);
+if ~two, pendingFrame('finish'); end                     % (nothing waits unless the frame before was in two halves)
 T = c.T; opts = c.opts; at = c.at; isKey = c.isKey; keyIdx = c.keyIdx; W = c.W; H = c.H; outDir = c.outDir;
 name = sprintf('f%04d', T.frame(i));
 fDir = fullfile(outDir, name);
 [cam, up, to, d] = cameraPose(T, i, at); h = cam(3);
 dist = (h - c.zRing) / -d(3);                           % along the optical axis to the ring plane (h - zRing at nadir)
 meta = struct('keyframe', isKey(i));
-fprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg, roll %.1f, pitch %.1f deg\n', ...
+head = sprintf('\n[sequence] %d/%d %s%s: t %.3f s, height %.2f m, camera - payload [%.2f %.2f] m, heading %.0f deg, roll %.1f, pitch %.1f deg\n', ...
     find(c.order == i), c.n, name, repmat(' (keyframe)', 1, isKey(i) && opts.KeyEvery > 0), T.t_s(i), h, ...
     cam(1:2) - at, T.cam_yaw_deg(i), T.cam_roll_deg(i), T.cam_pitch_deg(i));
+if ~two, fprintf('%s', head); end
 dFile = '';
 if ~isempty(opts.Drone)                                 % this frame's airframe (s2r.scene.drone frames)
     dFile = fullfile(opts.Drone, sprintf('drone_f%04d.pbrt', T.frame(i)));
@@ -308,6 +325,14 @@ else
 end
 if isKey(i)
     ra = renderArgs(c, i, fDir, dist);
+    if two
+        R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr, 'exrData', pre, 'previewAsync', true, 'aeAsync', true);
+        % this frame's first half is done: now the frame before from its exposure on, then this one waits
+        pendingFrame('finish');
+        pendingFrame('set', struct('head', head, 'aeJob', R.aeJob, 'finish', R.finish, ...
+            'rest', @(R) frameRest(c, i, fDir, cam, up, to, meta, dFile, exr, true, R)));
+        return
+    end
     R = s2r.twinRender(thisR, fDir, c.base{:}, ra{:}, 'exr', exr, 'exrData', pre, 'previewAsync', bg);
 else
     a = keyIdx(find(keyIdx < i, 1, 'last')); b = keyIdx(find(keyIdx > i, 1));
@@ -326,10 +351,16 @@ else
         'monoIn', struct('S', S, 'bandW', K(1).bandW, 'wave', K(1).wave));
     meta = struct('keyframe', false, 'warped_from', T.frame([a b]), 'warp_u', u, 'warp', info, 'warp_s', tWarp);
 end
+frameRest(c, i, fDir, cam, up, to, meta, dFile, exr, bg, R);
+end
+
+function frameRest(c, i, fDir, cam, up, to, meta, dFile, exr, bg, R)
+% a frame after its camera stage: pose.json, the kept EXR, the MJPEG stage (in line, or its request)
+opts = c.opts;
 meta.optics_image_scale = R.optics_image_scale;          % 1: geometry-neutral optics (absent = before 2026-12-14)
 if ~isempty(opts.Sun), meta.sun_elevation_azimuth_lux = [c.el c.az c.meta0lux]; end
 if ~isempty(opts.Drone), meta.drone_include = dFile; end
-writePose(fDir, T, i, cam, up, to, at, c.lift, c.g, opts, R.exposure_s, c.radianceScale, meta);
+writePose(fDir, c.T, i, cam, up, to, c.at, c.lift, c.g, opts, R.exposure_s, c.radianceScale, meta);
 if opts.KeepExr && ~isempty(R.exr), copyfile(R.exr, fullfile(fDir, 'radiance.exr')); end
 if bg
     preview = []; if isfield(R, 'preview'), preview = R.preview; end
@@ -339,6 +370,34 @@ else
     s2r.mjpegStage(fullfile(fDir, '2_sensor_dn.png'));
     if ~isempty(exr) && isfile(exr), delete(exr); end    % sequence EXRs: one per frame, ~110 MB each
 end
+end
+
+function pendingFrame(cmd, x)
+% The one frame whose first half is done and whose exposure is being searched (doFrame, c.aeAsync).
+%   'set', p     p.finish: the frame's second half (s2r.twinRender), p.rest: what follows it, p.head: its
+%                log line, p.aeJob: its exposure search
+%   'finish'     run it now, waiting for the search if need be (nothing waits: nothing happens)
+%   'ready'      run it if the search has ended (never waits)
+%   'drop'       forget it (a new job; an error exit: the frame is not marked done and is redone on a rerun)
+persistent pend
+switch cmd
+    case 'set'
+        pend = x;
+    case 'drop'
+        pend = [];
+    case {'finish', 'ready'}
+        if isempty(pend), return; end
+        if strcmp(cmd, 'ready') && ~(isempty(pend.aeJob) || s2r.aeExposure('ready', pend.aeJob)), return; end
+        p = pend; pend = [];
+        fprintf('%s', p.head);
+        p.rest(p.finish());
+end
+end
+
+function stopAsync()
+% error exits (onCleanup)
+pendingFrame('drop');
+s2r.frameAsync('stop');
 end
 
 function restoreEnv(name, had, value)
