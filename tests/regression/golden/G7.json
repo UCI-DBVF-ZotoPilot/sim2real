@@ -1,7 +1,9 @@
 {
  "files_found": true,
+ "first_half_draws_nothing": true,
  "load_errors": [],
  "mono_differs_from_bands": true,
  "optics_short_equals_iset_bands": true,
- "optics_short_equals_iset_mono": true
+ "optics_short_equals_iset_mono": true,
+ "two_halves_equal_one_call": true
 }

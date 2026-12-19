@@ -15,7 +15,9 @@ Cases (inputs frozen in tests/regression/data, goldens in tests/regression/golde
       3_mjpeg.png byte-identical, exposure identical. Needs MATLAB + ISET3d; ~1-2 min.
   G7  (--matlab, end of twin_case.m) every .m file under matlab/ parses (pcode), and s2r.twinOptics' short
       path gives the same optical image struct and DN image as ISETCam's oiCompute (S2R_OPTICS=iset), for
-      the multi-band and the mono path. Its golden is the list of expected answers, not a recording.
+      the multi-band and the mono path; a frame in two halves (twinRender 'aeAsync') equals the one call, and
+      its first half draws nothing from the random stream. Its golden is the list of expected answers, not
+      a recording.
 Never touches the GPU. Temporary output goes to tests/regression/_out (deleted at the start of each run).
 """
 import argparse
