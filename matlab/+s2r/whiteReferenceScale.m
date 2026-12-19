@@ -17,14 +17,18 @@ function [radianceScale, Lw] = whiteReferenceScale(sceneDir, meta, lights, outNa
 %     camera, sampler, film and the lights of this sun position;
 %   - pbrt: PBRT_EXE and every exe of the configuration with size and date, the configuration itself,
 %     and every PBRT_* and S2R_* environment variable (device, sample cap, seed, sampling switches);
-%   - the code between the render and Lw (this file, s2r.renderLocal, s2r.readRadianceEXR), MATLAB's
-%     version and thread count (sceneGet's mean rounds with it).
+%   - the code between the render and Lw (this file, s2r.renderLocal, s2r.readRadianceEXR), the commits
+%     the ISETCam and ISET3d checkouts are at (the luminance comes from ISETCam's code and data; both
+%     stay unmodified, so the commit names their contents), MATLAB's version and thread count
+%     (sceneGet's mean rounds with it). If a commit cannot be read, nothing is reused.
 % A later call with the same key takes the stored Lw (the same double, written as its 16 hex digits)
 % and skips the render; radianceScale is then computed by the same expression. Every Nth use of an
 % entry (S2R_WREF_RECHECK, default 8; 1 = always) the reference is rendered again and compared bit for
-% bit: a difference is a warning, and the fresh value is used and stored. A sweep should give the
-% variable a folder of its own, so nothing is carried from one sweep to the next. Unset (the default):
-% render every time, as before.
+% bit: a difference is a warning, the fresh value is used and stored, and a file WREF_DIFFERS_<key>.txt
+% is written into the folder. Jobs that reused the old value then carry a wrong radiance scale, so A
+% SWEEP MUST END AS FAILED WHEN ITS FOLDER HOLDS A WREF_DIFFERS FILE (the sweep script tests for it after
+% its last job). A sweep should give the variable a folder of its own, so nothing is carried from one
+% sweep to the next. Unset (the default): render every time, as before.
 
 wref = fullfile(sceneDir, meta.white_reference);
 [~, refName] = fileparts(wref);
@@ -50,6 +54,11 @@ end
 function Lw = cachedLw(R, cacheDir, refRel)
 every = str2double(getenv('S2R_WREF_RECHECK')); if ~(every >= 1), every = 8; end
 key = wrefKey(R, refRel);
+if isempty(key)
+    fprintf('[whiteref] the commit of ISETCam or ISET3d cannot be read: rendering, nothing reused or stored\n');
+    Lw = renderLw(R);
+    return
+end
 f = fullfile(cacheDir, [key '.json']);
 e = [];
 if isfile(f)
@@ -81,6 +90,10 @@ else
     warning('s2r:whiteReference', ['the white reference rendered again at use %d gives Lw %.17g cd/m2, the stored value was ', ...
         '%.17g (%s). Using and storing the new value. Jobs that reused the old one have a radiance scale off by %.3g.'], ...
         uses, Lw, Lw0, f, Lw0 / Lw - 1);
+    fid = fopen(fullfile(cacheDir, ['WREF_DIFFERS_' key '.txt']), 'a');   % for the sweep script: a failed sweep
+    fprintf(fid, '%s use %d: rendered again %.17g cd/m2, stored %.17g\n', ...
+        char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')), uses, Lw, Lw0);
+    fclose(fid);
 end
 store(f, key, Lw, uses, e.renders + 1);
 end
@@ -97,10 +110,13 @@ movefile(tmp, f, 'f');
 end
 
 function key = wrefKey(R, refRel)
-% SHA-256 over everything that feeds Lw (the list in the header)
+% SHA-256 over everything that feeds Lw (the list in the header); '' when a commit cannot be read
+key = '';
+heads = {repoHead(isetRootPath), repoHead(piRootPath)};
+if any(cellfun(@isempty, heads)), return; end
 md = java.security.MessageDigest.getInstance('SHA-256');
 add = @(x) md.update(uint8(x(:)));
-add(unicode2native(sprintf('s2r white reference v1\n%s\n', strrep(refRel, '\', '/')), 'UTF-8'));
+add(unicode2native(sprintf('s2r white reference v2\n%s\nisetcam %s\niset3d %s\n', strrep(refRel, '\', '/'), heads{:}), 'UTF-8'));
 root = R.get('output folder');
 d = dir(fullfile(root, '**', '*'));
 rootAbs = d(find(strcmp({d.name}, '.'), 1)).folder;      % the folder as dir spells it
@@ -138,4 +154,30 @@ end
 add(unicode2native(sprintf('\nmatlab %s threads %d', version, maxNumCompThreads), 'UTF-8'));
 key = sprintf('%02x', typecast(md.digest(), 'uint8'));
 key = key(1:32);
+end
+
+function id = repoHead(root)
+% the commit a git checkout is at, read from its .git folder ('' = cannot tell)
+id = '';
+try
+    g = fullfile(root, '.git');
+    if isfile(g)                                          % a worktree or submodule: "gitdir: <folder>"
+        tk = regexp(strtrim(fileread(g)), '^gitdir: (.*)$', 'tokens', 'once');
+        g = tk{1}; if ~isfolder(g), g = fullfile(root, tk{1}); end
+    end
+    h = strtrim(fileread(fullfile(g, 'HEAD')));
+    tk = regexp(h, '^ref: (\S+)$', 'tokens', 'once');
+    if isempty(tk)
+        id = h;                                           % detached: the commit itself
+    elseif isfile(fullfile(g, tk{1}))
+        id = strtrim(fileread(fullfile(g, tk{1})));
+    else
+        p = regexp(fileread(fullfile(g, 'packed-refs')), ...
+            ['(?m)^([0-9a-f]{40,64}) ' regexptranslate('escape', tk{1}) '\s*$'], 'tokens', 'once');
+        id = p{1};
+    end
+    if isempty(regexp(id, '^[0-9a-f]{40,64}$', 'once')), id = ''; end
+catch
+    id = '';
+end
 end
