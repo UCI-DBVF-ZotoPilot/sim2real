@@ -143,13 +143,21 @@ restoreLint = onCleanup(@() setenv('S2R_LINT_CACHE', oldLintCache));
 % the paths tested at job level. Every other frame runs each step in line as before, and so does
 % everything with S2R_FRAME_ASYNC=0.
 async = opts.Mono && opts.Sequence && opts.KeyEvery == 0 && ~strcmp(getenv('S2R_FRAME_ASYNC'), '0');
+% A frame keeps up to three background tasks busy at once (the read-ahead, which waits for pbrt's next
+% frame, and the two image writes). MATLAB without Parallel Computing Toolbox may give backgroundPool a
+% single worker (MathWorks' reference page): the writes would then queue behind the waiting read. Below
+% three workers every step runs in line, as before. (This machine: 24.)
+nBg = 0;
+try, bp = backgroundPool; nBg = bp.NumWorkers; catch, end
+async = async && nBg >= 3;
 ae0 = s2r.aeExposure('stats'); rd0 = s2r.readMonoEXR('stats');
 if maxNumCompThreads ~= feature('numcores')
     % sums and means round differently with another thread count (bandW, the exposure's power mean)
     fprintf('[sequence] NOTE: maxNumCompThreads is %d on %d cores; the last bits of a frame depend on it\n', ...
         maxNumCompThreads, feature('numcores'));
 end
-fprintf('[sequence] maxNumCompThreads %d; background steps for sequence frames %s\n', maxNumCompThreads, mat2str(async));
+fprintf('[sequence] maxNumCompThreads %d; backgroundPool workers %d; background steps for sequence frames %s\n', ...
+    maxNumCompThreads, nBg, mat2str(async));
 endAsync = onCleanup(@() s2r.frameAsync('stop'));
 if async && ~strcmp(getenv('S2R_BAND_ASYNC'), '0')
     % the read-ahead thread also sums the bands (s2r.readMonoEXR: checked against this thread as it goes)
