@@ -103,7 +103,7 @@ if ~isempty(opts.monoIn)
         error('s2r.twinRender: monoIn.S is %s, expected %dx%d', mat2str(size(opts.monoIn.S)), H + 2 * pad(2), W + 2 * pad(1));
     end
     wv0 = opts.monoIn.wave; bandW = opts.monoIn.bandW;
-    scene = sceneCreate('empty');
+    scene = template('empty scene', @() sceneCreate('empty'));
     scene = sceneSet(scene, 'wavelength', 550);
     scene = sceneSet(scene, 'photons', double(opts.monoIn.S));
     scene = sceneSet(scene, 'depth map', ones(size(opts.monoIn.S)));
@@ -131,7 +131,7 @@ if opts.mono && opts.meanLuminance <= 0 && ~isfinite(opts.maxWave)
     if ss > 1, Sm = boxDown(Sm, ss); end
     thisR.set('fov', fov0);
     thisR.set('film resolution', [W H]);
-    scene = sceneCreate('empty');
+    scene = template('empty scene', @() sceneCreate('empty'));
     scene = sceneSet(scene, 'wavelength', 550);           % nominal; sensor QE is 1 there (below)
     scene = sceneSet(scene, 'photons', Sm);
     scene = sceneSet(scene, 'depth map', ones(size(Sm)));
@@ -235,7 +235,12 @@ end
 p = 3e-6 * 1280 / W;                                      % same die; preview bins pixels
 [oi, imageScale] = s2r.twinOptics(scene, sigmaW, fRender, p);
 
-sensor = s2r.ov9281Sensor('gain', 0, 'wave', sceneGet(scene, 'wave'));
+wvS = sceneGet(scene, 'wave');
+if opts.mono
+    sensor = template(['sensor ' mat2str(wvS(:)')], @() s2r.ov9281Sensor('gain', 0, 'wave', wvS));
+else
+    sensor = s2r.ov9281Sensor('gain', 0, 'wave', wvS);
+end
 if opts.mono                                              % QE is already in the signal: QE = 1 at 550 nm.
     % Set the fields directly: pixelSet treats a scalar QE as a multiplier on the existing curve and
     % leaves ISETCam's default 31-sample QE in place (sizes then mismatch in SignalCurrentDensity).
@@ -334,6 +339,16 @@ if isKey(cache, file)
 end
 x = loader(file);
 cache(file) = struct('stamp', stamp, 'x', x);
+end
+
+function x = template(key, maker)
+% An object that ISETCam builds the same way on every call (the empty scene: a Macbeth chart built and
+% emptied; the sensor model before the frame's own settings), built once per MATLAB session. A struct is
+% a value, so the caller's changes never reach the stored copy. No arithmetic is skipped or changed.
+persistent store
+if isempty(store), store = containers.Map(); end
+if ~isKey(store, key), store(key) = maker(); end
+x = store(key);
 end
 
 function S = boxDown(S, k)
