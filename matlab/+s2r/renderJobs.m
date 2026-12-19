@@ -17,7 +17,8 @@ function results = renderJobs(jobs, opts)
 % Same output as one MATLAB per job, file for file. What a job's numbers take from the session is put
 % back to a new session's state before each job:
 %   - the random stream (the camera stage's noise draws): rng('default'), which is the state MATLAB starts
-%     with; startup_sim2real and ISETCam's start draw nothing from it (checked 2026-12-19);
+%     with; startup_sim2real and ISETCam's start draw nothing from it (checked 2026-12-19, and compared at
+%     every call of this function: a "[jobs] NOTE" line says so when the stream is in another state);
 %   - ISETCam's session: s2r.renderPayloadPoses starts a new one itself, as it always has.
 % What stays from job to job changes no number: tables that are the same on every call (the empty scene,
 % the sensor model before a frame's settings, calibration files, which are read again when their file
@@ -73,6 +74,16 @@ if ~isempty(opts.LogDir) && ~isfolder(opts.LogDir), mkdir(opts.LogDir); end
 stopFile = s2r.paths().stopFile;
 results = struct('name', names(:)', 'status', 'not started', 'seconds', NaN);
 fprintf('[jobs] %d job(s) in this MATLAB session (process %d)\n', n, feature('getpid'));
+% Every job below starts from rng('default'). That equals a job in a MATLAB of its own only while this
+% session's stream is still in MATLAB's start state here (header): checked, not assumed.
+atEntry = rng; rng('default'); startState = isequal(rng, atEntry); rng(atEntry);
+if ~startState
+    fprintf(['[jobs] NOTE: the random stream is not in MATLAB''s start state (something drew from it or seeded it before this ', ...
+        'call: a start-up script, or earlier work in this session). Each job here starts from rng(''default''); a job in a ', ...
+        'MATLAB of its own starts from the state its start-up leaves. If start-up is what moved the stream, the two get ', ...
+        'different draws of the same noise model: please report this line. After earlier work in this session (an ', ...
+        'earlier s2r.renderJobs call, say) the line is expected and changes nothing.\n']);
+end
 failure = [];
 tAll = tic;
 for k = 1:n
