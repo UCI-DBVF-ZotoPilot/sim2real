@@ -37,14 +37,23 @@ function [t, st] = aeExposure(rate, sN, zN, sPerE, sClip, p, target)
 %   c = s2r.aeExposure('stats')   this session's counts so far: calls, replay (result from the replay),
 %                                 fallback (replay not certified: bisection), forced (S2R_AE=bisect, or after
 %                                 a mismatch), checked (replay compared with the bisection), mismatch.
+%   s2r.aeExposure('newjob')      the next call counts as the first again, so the S2R_AE_CHECK rhythm of a
+%                                 job is the same whether MATLAB was started for it or not (s2r.renderJobs).
+%                                 After a mismatch the session stays on the bisection all the same.
 persistent nCall bisectOnly C
 if isempty(nCall)
     nCall = 0; bisectOnly = false;
     C = struct('calls', 0, 'replay', 0, 'fallback', 0, 'forced', 0, 'checked', 0, 'mismatch', 0);
 end
 if ischar(rate) || isstring(rate)
-    if ~strcmp(rate, 'stats'), error('s2r:aeExposure', 'unknown command %s', rate); end
     t = C; st = [];
+    switch char(rate)
+        case 'stats'
+        case 'newjob'                                     % s2r.renderJobs: the next call is a job's first again
+            nCall = 0;
+        otherwise
+            error('s2r:aeExposure', 'unknown command %s', rate);
+    end
     return
 end
 nCall = nCall + 1; C.calls = C.calls + 1;

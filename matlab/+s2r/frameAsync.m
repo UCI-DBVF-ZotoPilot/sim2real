@@ -30,6 +30,7 @@ function varargout = frameAsync(cmd, varargin)
 %   s2r.frameAsync('flush')                  wait for every answer (120 s at most, then the one-process path)
 %   s2r.frameAsync('finish')                 the same, then end the Python process
 %   s2r.frameAsync('stop')                   error exits (onCleanup): cancel read-aheads, short wait, end
+%   s2r.frameAsync('newjob')                 s2r.renderJobs, before each job: the state of a new session
 %   fut = s2r.frameAsync('ahead', logf, statf, j)
 %                                            background read of the EXR that the j-th '[s2r-seq] frame'
 %                                            line of pbrt's sequence log will name (the line is printed
@@ -101,6 +102,16 @@ switch cmd
             end
         end
         varargout{1} = pre;
+    case 'newjob'                                         % s2r.renderJobs, before each job
+        % as a new MATLAB session would be: nothing left from an earlier job, and the MJPEG server is
+        % tried again if an earlier job had lost it
+        if ~isempty(Q.proc) || ~isempty(Q.waiting) || ~isempty(Q.pending)
+            error('s2r:frameAsync', 'newjob: the last job has not ended (call ''finish'' or ''stop'' first)');
+        end
+        for k = 1:numel(Q.ahead)                          % (ended with their pbrt; cancelled if not)
+            try, cancel(Q.ahead{k}); catch, end
+        end
+        Q.ahead = {}; Q.noServer = false; Q.reader = []; Q.exrs = {};
     case 'state'                                          % for tests
         varargout{1} = struct('server', ~isempty(Q.proc), 'pending', numel(Q.pending), 'noServer', Q.noServer, ...
             'waiting', numel(Q.waiting));
