@@ -53,7 +53,11 @@ rad = pre.rad;
 n = numel(rad);
 wave = 400:10:(400 + 10 * (n - 1));
 c = bandFactors(n, radianceScale);
-fromThread = isfield(pre, 'S') && ~isempty(pre.S) && isequal(pre.rs, radianceScale) && isequal(pre.c, c);
+hasS = isfield(pre, 'S') && ~isempty(pre.S);
+fromThread = hasS && ~mainOnly && ~strcmp(getenv('S2R_BAND_ASYNC'), '0') && isequal(pre.rs, radianceScale) && isequal(pre.c, c);
+if hasS && ~fromThread && isempty(pre.E)
+    pre = readBands(exrFile, [], true);                   % a thread result that is not to be used, without its bands
+end
 if fromThread && isempty(pre.E)
     S = pre.S; bandW = pre.bandW; C.fromThread = C.fromThread + 1;
     return
