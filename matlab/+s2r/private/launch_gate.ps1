@@ -79,6 +79,15 @@ try {
             }
             elseif ($entries.Count -ge $MaxPbrt -or $nPbrt -ge $MaxPbrt) { $why = "waiting: $($entries.Count) renders in flight (max $MaxPbrt)" }
             if (-not $why) {
+                # each pbrt's own VRAM FIRST, the card's total after it (Get-Counter takes ~1 s, and a sequence
+                # allocates ~9 GiB within 1-2 s): an allocation in between is then counted twice, which only
+                # makes the gate wait. The other way round it would be missed and the card could be overfilled.
+                $ded = @{}
+                if ($entries.Count -and $Gpu) {
+                    foreach ($s in (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples) {
+                        if ($s.InstanceName -match '^pid_(\d+)_') { $ded[[int]$Matches[1]] += $s.CookedValue / 1GB }
+                    }
+                }
                 # nvidia-smi responsiveness + used/total (a direct process with a 15 s guard, as gpu_preflight)
                 $used = 0; $total = 0
                 if ($Gpu) {
@@ -92,12 +101,6 @@ try {
                 # what an entry's pbrt already holds is in used / avail / commit: reserve only the rest
                 # ([math]::Max(0, x) with an integer 0 rounds x to a whole number in PowerShell: write 0.0)
                 $outVram = 0.0; $outHost = 0.0; $holds = @()
-                $ded = @{}
-                if ($entries.Count -and $Gpu) {
-                    foreach ($s in (Get-Counter '\GPU Process Memory(*)\Dedicated Usage' -ErrorAction SilentlyContinue).CounterSamples) {
-                        if ($s.InstanceName -match '^pid_(\d+)_') { $ded[[int]$Matches[1]] += $s.CookedValue / 1GB }
-                    }
-                }
                 foreach ($e in $entries) {
                     $pb = @(Find-Pbrt $procs ([int]$e.matlab_pid) ([string]$e.scene))
                     $d = 0.0; $priv = 0.0
@@ -148,3 +151,10 @@ try {
         Start-Sleep -Milliseconds 500        # a freed slot is reused within ~0.5 s (waiting passes are cheap)
     }
 } catch { "FAIL $($_.Exception.Message)"; exit 1 }
+finally {
+    # giving up (time limit, wedged driver, error): do not leave our own 'runs alone' marker to hold up others
+    if ($pending -and (Test-Path $pending)) {
+        $mine = Read-JsonFile $pending
+        if ($mine -and [int]$mine.matlab_pid -eq $MatlabPid) { Remove-Item $pending -ErrorAction SilentlyContinue }
+    }
+}

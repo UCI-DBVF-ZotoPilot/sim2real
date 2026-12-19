@@ -281,7 +281,12 @@ if concurrent
         for j = 1:20, if isfile(hostOut), break; end, pause(0.1); end
         hostPeak = NaN; if isfile(hostOut), hostPeak = str2double(fileread(hostOut)); end
         cellfun(@deleteIfThere, {hostOut, [hostOut '.ready']});
-        if status == 0 && hostPeak > 0              % later launches of this kind reserve the peak + 1.5 GiB
+        whole = true;                               % a sequence stopped early may not have reached its peak
+        if ~isempty(opts.sequence)
+            n = regexp(out, '\[s2r-seq\] done (\d+)/(\d+) frames', 'tokens', 'once');
+            whole = ~isempty(n) && strcmp(n{1}, n{2});
+        end
+        if status == 0 && whole && hostPeak > 0     % later launches of this kind reserve the peak + 1.5 GiB
             measured.host_peak_gib = hostPeak; measured.host_gib = hostPeak + 1.5;
             fprintf('[render] host memory: pbrt private bytes peak %.2f GiB (reserved %.2f GiB)\n', hostPeak, gNeed);
         else

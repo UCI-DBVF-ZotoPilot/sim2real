@@ -242,12 +242,17 @@ Whole-batch wall time, including MATLAB start-up and the tail when fewer jobs ar
 |---|---|---|
 | 1 worker | 1.27 s/frame (3 jobs) | 1.67 s/frame (2 jobs) |
 | 2 workers | 0.93 s/frame (6 jobs) | 1.59 s/frame (4 jobs) |
-| 3 workers | 0.90 and 0.85 s/frame (6 jobs each) | 1.43 s/frame (6 jobs) |
+| 3 workers | 0.90, 0.85 and 0.83 s/frame (6 jobs each) | 1.43 s/frame (6 jobs) |
 
 - The gate runs 2 sequence renders at once, whatever the worker count: each reserves 12.7 GiB of VRAM and the
   budget is 28.8 GiB. A third worker's camera stage and white reference overlap with them.
-- Outputs of all 31 repeat jobs are identical to the first one-worker job (pixels, JPEG bytes, pose.json).
+- Outputs of all 37 repeat jobs are identical to the first one-worker job (pixels, JPEG bytes, pose.json).
 - The longest wait was 80 s, for a render to finish. Lowest during the runs: 36.6 GiB of RAM available, 10.1 GiB
   of commit free (limit 67.4 GiB). The 0.85 run is the one with the rounding fix below.
 - `[math]::Max(0, x)` rounds x to a whole number in PowerShell, so reservations were off by up to 0.5 GiB per
   render in flight. Written as `0.0` now.
+- Each pbrt's own VRAM is read before the card's total. A sequence allocates ~9 GiB within 1-2 s and the first
+  reading takes ~1 s; in the old order such a jump was missed, and two at once could have admitted a third
+  render. With the new order (the 0.83 run) the card peaked at 25.1 GiB, sampled every 250 ms.
+- Commit charge is the tighter host limit, and MATLAB's own growth is not reserved: measure again before
+  using more than 3 workers.

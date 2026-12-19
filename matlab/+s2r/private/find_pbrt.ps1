@@ -15,6 +15,8 @@ function Find-Pbrt($Procs, [int]$MatlabPid, [string]$Scene) {
         $par = $by[[int]$q.ParentProcessId]
         if ($null -eq $par -or $par.Name -ne 'cmd.exe') { continue }
         if ($par.CreationDate -gt $q.CreationDate) { continue }          # a reused process id
-        if ([int]$par.ParentProcessId -eq $MatlabPid -or "$($par.CommandLine)".Contains('\' + $Scene + '.cmd')) { $q }
+        $mine = if ($Scene -like '*_seq') { "$($par.CommandLine)".Contains('\' + $Scene + '.cmd') }
+                else { [int]$par.ParentProcessId -eq $MatlabPid }
+        if ($mine) { $q }
     }
 }
