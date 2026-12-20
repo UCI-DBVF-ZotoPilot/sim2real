@@ -45,6 +45,7 @@ from s2r.paths import INTRINSICS, SCENES
 from s2r.scene.paint import PAINT, exposure_profile, q_maps, randomize_paint   # spray paint
 from s2r.scene.paint import coverage as paint_coverage, deposit as paint_deposit
 from s2r.scene.sward import SWARD, leaf_spectra, randomize_sward, sward_tile   # turf model
+from s2r.scene.tilecut import cutter                                           # shorter triangles (render speed)
 
 FT = 0.3048
 
@@ -447,12 +448,14 @@ def tile_geometry(kind, rng, lean, sw):
 TILE_KINDS = ("full", "sparse", "tall", "mustard", "dandelion")
 
 
-def grass_instances(out, rng, dry, soil, px, ground_origin, region, exclude_x, weeds, field):
+def grass_instances(out, rng, dry, soil, px, ground_origin, region, exclude_x, weeds, field, cut=None):
     """Write turf tiles (geometry/grass_*.ply) and return pbrt lines: ObjectBegin blocks + one
     ObjectInstance per tile over `region` (x0, x1, y0, y1). Tile type is drawn per tile from the
     soil / mustard / tall / dandelion probability maps. Mower lanes (sward lane_dir/lane_width_m):
     "ns" lanes alternate in x with blades leaning +-y; "ew" rotates tiles 90 deg and alternates in
-    y; "none" uses unbiased tiles. Random mirroring breaks up repetition."""
+    y; "none" uses unbiased tiles. Random mirroring breaks up repetition.
+    cut (s2r.scene.tilecut.cutter) re-triangulates each mesh as it is written; the returned sample
+    tiles (the paint model's) are the uncut ones."""
     sw = field["sward"]
     variants = int(sw["tile_variants"])
     leans = (0,) if sw["lane_dir"] == "none" else (1, -1)
@@ -467,6 +470,8 @@ def grass_instances(out, rng, dry, soil, px, ground_origin, region, exclude_x, w
                 samples.setdefault(level, g)          # one per kind for the paint exposure Q(z)
                 for mat, (vv, ff) in g.items():
                     fn = f"{nm}_{mat}.ply"
+                    if cut:
+                        vv, ff = cut(level, vv, ff)
                     write_ply(out / "geometry" / fn, vv, np.zeros((len(vv), 2)), ff)
                     # "<mat>_p_<kind>": painted variant with this tile kind's exposure Q(z)
                     lines += [f'  NamedMaterial "{mat}_p_{level}"', f'  Shape "plymesh" "string filename" ["geometry/{fn}"]']
@@ -567,7 +572,18 @@ def main():
                     help="draw the field state (dry/mustard/tall/dandelion amounts, noodles) from --seed")
     ap.add_argument("--field-json", type=Path, help="overrides for FIELD (field state)")
     ap.add_argument("--out", type=Path, default=SCENES / "field_scene")
+    # Render speed (s2r.scene.tilecut). All off by default: the written files are then unchanged.
+    ap.add_argument("--blade-slabs", type=int, nargs="+", metavar="N",
+                    help="exact cut: every tile triangle is cut across its length into N slabs on its own "
+                         "plane (same surface); a second number is used for the tall-tuft tiles (e.g. 3 5)")
+    ap.add_argument("--blade-mid", type=int, default=0, metavar="N",
+                    help="NOT exact (a model change): blade strips get N sub-segments per segment; other "
+                         "tile meshes get the exact cut of --blade-slabs")
     args = ap.parse_args()
+    if args.blade_slabs and (len(args.blade_slabs) > 2 or min(args.blade_slabs) < 2):
+        ap.error("--blade-slabs takes one or two numbers, each 2 or more")
+    if args.blade_mid == 1 or args.blade_mid < 0:
+        ap.error("--blade-mid takes 2 or more")
 
     course = dict(COURSE)
     if args.course_json:
@@ -642,7 +658,8 @@ def main():
     if args.grass == "blades":
         glines, n_inst, kinds, samples = grass_instances(
             out, rng, dry, soil, px, (gx0, gy0), region,
-            exclude_x=(315 * FT, 325 * FT) if course["gravel_track"] else (1e9, 1e9), weeds=weeds, field=field)
+            exclude_x=(315 * FT, 325 * FT) if course["gravel_track"] else (1e9, 1e9), weeds=weeds, field=field,
+            cut=cutter(args.blade_slabs, args.blade_mid))
         # Q(z) per tile kind: spray exposure vs height ray-cast through that kind's tile (a tall
         # tuft's interior at 8 cm is shaded by its own top; open turf at 8 cm is the canopy top).
         qrng = np.random.default_rng(30_000 + args.seed)
@@ -827,6 +844,8 @@ def main():
         grass=args.grass, marks=mark_names, paint_maps=dict(paint_maps, box_m=list(pb), res_m=PAINT_RES),
         paint_exposure=q_info, fov_short_deg=fov_short, resolution=[w, h], spp=args.spp, seed=args.seed,
         white_reference=f"../{ref.name}/{ref.name}.pbrt")   # relative to this scene folder
+    if args.blade_slabs or args.blade_mid:                 # (absent when off: the file is then unchanged)
+        meta["tile_cut"] = dict(blade_slabs=args.blade_slabs, blade_mid=args.blade_mid)
     (out / "scene_meta.json").write_text(json.dumps(meta, indent=2))
     print(f"wrote {out / (name + '.pbrt')}: {len(mark_names)} painted marks; sun el {el:.1f} deg az {az:.1f} deg; "
           f"E = {e_total / 1000:.0f} klx; grass {args.grass} ({n_inst} tiles)")
