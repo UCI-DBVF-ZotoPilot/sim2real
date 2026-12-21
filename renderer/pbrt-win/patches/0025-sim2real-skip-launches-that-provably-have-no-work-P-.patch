@@ -1,0 +1,53 @@
+From f8dcb1b8feddb674cfb6d26e237b82e9f158730b Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:57:08 -0800
+Subject: [PATCH 25/44] sim2real: skip launches that provably have no work
+ (P-010)
+
+Without area lights and media nothing is ever pushed to
+hitAreaLightQueue, yet "Handle emitters hit by indirect rays" was
+launched over the full queue capacity at every depth of every pass
+(768 launches per frame). And without media or subsurface the ray
+samples generated at the last depth are never read: the depth loop
+breaks before the material kernels. Skip both under those exact
+conditions. Halton samples are a pure function of pixel, sample index
+and dimension, so skipping one call shifts nothing else. Finder F-006.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/wavefront/integrator.cpp | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 4ed7b81..0aebf59 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -431,7 +431,12 @@ Float WavefrontPathIntegrator::Render() {
+                        });
+ 
+                     // Follow active ray paths and accumulate radiance estimates
+-                    GenerateRaySamples(wavefrontDepth, sampleIndex);
++                    // sim2real: the last depth breaks before the material kernels, so
++                    // without media or subsurface nothing reads its ray samples (the
++                    // Halton samples are a pure function of pixel, index and dimension,
++                    // so skipping them shifts nothing else).
++                    if (wavefrontDepth < maxDepth || haveMedia || haveSubsurface)
++                        GenerateRaySamples(wavefrontDepth, sampleIndex);
+ 
+                     // Find closest intersections along active rays
+                     aggregate->IntersectClosest(
+@@ -453,7 +458,10 @@ Float WavefrontPathIntegrator::Render() {
+ 
+                     HandleEscapedRays();
+ 
+-                    HandleEmissiveIntersection();
++                    // sim2real: without area lights and media nothing is ever pushed to
++                    // hitAreaLightQueue (same condition as lastDepthVisibilityOnly).
++                    if (!lastDepthVisibilityOnly)
++                        HandleEmissiveIntersection();
+ 
+                     if (wavefrontDepth == maxDepth)
+                         break;
+-- 
+2.56.1.windows.2
+

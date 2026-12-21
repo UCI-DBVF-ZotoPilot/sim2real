@@ -1,0 +1,167 @@
+From db02ad3095353b8fc1f252e2c95cfbb02d759f15 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 06:35:52 -0800
+Subject: [PATCH 32/44] sim2real: optional samples in flight per wavefront pass
+ (P-017)
+
+PBRT_S2R_SAMPLES_IN_FLIGHT=K (default 1 = unchanged) sizes the queues
+and pixel sample state for K samples of every pixel per pass. Each pass
+pays a fixed cost per kernel launch (~1.9 ms over the ~63 launches of a
+pass here) and one read-modify-write of every film pixel; with K
+samples per pass both are paid once per K samples.
+
+Slot = sub-sample * pixelsPerPass + pixel. The camera kernel starts the
+sampler at sampleIndex + sub-sample, the ray-sample kernel at
+sampleIndex + slot / pixelsPerPass, and slots past a short last batch
+get a pixel outside the film bounds, which every later kernel skips.
+The film kernel runs one thread per pixel that adds that pixel's batch
+samples in sample order, the same order of additions as one launch per
+sample, so the image is unchanged. Not used with the GUI or the display
+server. Costs (K - 1) x the per-pass queue memory. Finder F-019.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/wavefront/camera.cpp     | 13 ++++++++++---
+ src/pbrt/wavefront/film.cpp       | 10 ++++++++--
+ src/pbrt/wavefront/integrator.cpp | 17 ++++++++++++++++-
+ src/pbrt/wavefront/integrator.h   |  4 ++++
+ src/pbrt/wavefront/samples.cpp    |  3 ++-
+ 5 files changed, 40 insertions(+), 7 deletions(-)
+
+diff --git a/src/pbrt/wavefront/camera.cpp b/src/pbrt/wavefront/camera.cpp
+index 2955bf8..c7f04d4 100644
+--- a/src/pbrt/wavefront/camera.cpp
++++ b/src/pbrt/wavefront/camera.cpp
+@@ -38,8 +38,15 @@ void WavefrontPathIntegrator::GenerateCameraRays(int y0, Transform movingFromCam
+             // Compute pixel coordinates for _pixelIndex_
+             Bounds2i pixelBounds = film.PixelBounds();
+             int xResolution = pixelBounds.pMax.x - pixelBounds.pMin.x;
+-            Point2i pPixel(pixelBounds.pMin.x + pixelIndex % xResolution,
+-                           y0 + pixelIndex / xResolution);
++            // sim2real: slot = sub-sample * pixelsPerPass + pixel (samples in flight);
++            // slots past the current batch get a pixel outside the bounds, which every
++            // later kernel skips.
++            int subSample = pixelIndex / pixelsPerPass;
++            int pixel = pixelIndex - subSample * pixelsPerPass;
++            Point2i pPixel(pixelBounds.pMin.x + pixel % xResolution,
++                           y0 + pixel / xResolution);
++            if (subSample >= batchSamples)
++                pPixel = pixelBounds.pMax;
+             pixelSampleState.pPixel[pixelIndex] = pPixel;
+ 
+             // Test pixel coordinates against pixel bounds
+@@ -48,7 +55,7 @@ void WavefrontPathIntegrator::GenerateCameraRays(int y0, Transform movingFromCam
+ 
+             // Initialize _Sampler_ for current pixel and sample
+             ConcreteSampler pixelSampler = *sampler.Cast<ConcreteSampler>();
+-            pixelSampler.StartPixelSample(pPixel, sampleIndex, 0);
++            pixelSampler.StartPixelSample(pPixel, sampleIndex + subSample, 0);
+ 
+             // Sample wavelengths for ray path
+             Float lu = pixelSampler.Get1D();
+diff --git a/src/pbrt/wavefront/film.cpp b/src/pbrt/wavefront/film.cpp
+index 5b99629..1a6820e 100644
+--- a/src/pbrt/wavefront/film.cpp
++++ b/src/pbrt/wavefront/film.cpp
+@@ -11,12 +11,17 @@ namespace pbrt {
+ 
+ // WavefrontPathIntegrator Film Methods
+ void WavefrontPathIntegrator::UpdateFilm() {
++    // sim2real: one thread per pixel adds that pixel's samples of the batch in sample
++    // order (the order of additions one launch per sample gave), so the film pixel is
++    // read and written once per batch.
+     ParallelFor(
+-        "Update film", maxQueueSize, PBRT_CPU_GPU_LAMBDA(int pixelIndex) {
++        "Update film", pixelsPerPass, PBRT_CPU_GPU_LAMBDA(int pixel) {
++          for (int k = 0; k < batchSamples; ++k) {
++            int pixelIndex = pixel + k * pixelsPerPass;
+             // Check pixel against film bounds
+             Point2i pPixel = pixelSampleState.pPixel[pixelIndex];
+             if (!InsideExclusive(pPixel, film.PixelBounds()))
+-                return;
++                continue;
+ 
+             // Compute final weighted radiance value
+             SampledSpectrum Lw = SampledSpectrum(pixelSampleState.L[pixelIndex]) *
+@@ -35,6 +40,7 @@ void WavefrontPathIntegrator::UpdateFilm() {
+ 
+             } else
+                 film.AddSample(pPixel, Lw, lambda, nullptr, filterWeight);
++          }
+         });
+ }
+ 
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 9e04919..00cce50 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -256,6 +256,18 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     int nPasses = (resolution.y + scanlinesPerPass - 1) / scanlinesPerPass;
+     scanlinesPerPass = (resolution.y + nPasses - 1) / nPasses;
+     maxQueueSize = resolution.x * scanlinesPerPass;
++    // sim2real: K samples of every pixel in flight per pass. Each pass pays a fixed cost
++    // per kernel launch (~1.9 ms over the 63 launches here) and one read-modify-write of
++    // every film pixel; K samples per pass pay both once per K samples. Every (pixel,
++    // sample) pair runs the same computation and the film adds a pixel's samples in
++    // sample order, so the image is unchanged. Costs K x the queue memory.
++    pixelsPerPass = maxQueueSize;
++    if (const char *e = getenv("PBRT_S2R_SAMPLES_IN_FLIGHT");
++        e && atoi(e) > 1 && !Options->interactive && Options->displayServer.empty())
++        samplesInFlight = atoi(e);
++    maxQueueSize = pixelsPerPass * samplesInFlight;
++    printf("[s2r] samples in flight per pass: %d (%d queue slots)\n", samplesInFlight,
++           maxQueueSize);
+     LOG_VERBOSE("Will render in %d passes %d scanlines per pass\n", nPasses,
+                 scanlinesPerPass);
+     sim2real::ReportWavefrontPlan(nPasses, scanlinesPerPass, maxQueueSize,
+@@ -394,6 +406,8 @@ Float WavefrontPathIntegrator::Render() {
+         // Keep running the outer for loop but don't take more samples if
+         // the GUI is being used so that the user can move the camera, etc.
+         if (sampleIndex < lastSampleIndex) {
++            // sim2real: this batch renders samples sampleIndex .. sampleIndex + batchSamples - 1
++            batchSamples = gui ? 1 : std::min(samplesInFlight, lastSampleIndex - sampleIndex);
+             // Render image for sample _sampleIndex_
+             LOG_VERBOSE("Starting to submit work for sample %d", sampleIndex);
+             for (int y0 = pixelBounds.pMin.y; y0 < pixelBounds.pMax.y;
+@@ -493,7 +507,8 @@ Float WavefrontPathIntegrator::Render() {
+             if (Options->useGPU && !Options->displayServer.empty())
+                 UpdateDisplayRGBFromFilm(pixelBounds);
+ 
+-            progress.Update();
++            progress.Update(batchSamples);
++            sampleIndex += batchSamples - 1;  // sim2real: the loop adds the last one
+         }
+ 
+         if (gui) {
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index 959a912..ba5ce61 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -233,6 +233,10 @@ class WavefrontPathIntegrator {
+     bool regularize;
+ 
+     int scanlinesPerPass, maxQueueSize;
++    // sim2real: samples of every pixel in flight per wavefront pass
++    // (PBRT_S2R_SAMPLES_IN_FLIGHT, default 1). Queue slot = sub-sample * pixelsPerPass
++    // + pixel; batchSamples = samples in the current batch (<= samplesInFlight).
++    int samplesInFlight = 1, pixelsPerPass = 0, batchSamples = 1;
+ 
+     SOA<PixelSampleState> pixelSampleState;
+ 
+diff --git a/src/pbrt/wavefront/samples.cpp b/src/pbrt/wavefront/samples.cpp
+index ecb02d0..a994edf 100644
+--- a/src/pbrt/wavefront/samples.cpp
++++ b/src/pbrt/wavefront/samples.cpp
+@@ -43,7 +43,8 @@ void WavefrontPathIntegrator::GenerateRaySamples(int wavefrontDepth, int sampleI
+             // Initialize _Sampler_ for pixel, sample index, and dimension
+             ConcreteSampler pixelSampler = *sampler.Cast<ConcreteSampler>();
+             Point2i pPixel = pixelSampleState.pPixel[w.pixelIndex];
+-            pixelSampler.StartPixelSample(pPixel, sampleIndex, dimension);
++            pixelSampler.StartPixelSample(pPixel, sampleIndex + w.pixelIndex / pixelsPerPass,
++                                          dimension);  // sim2real: samples in flight
+ 
+             // Initialize _RaySamples_ structure with sample values
+             RaySamples rs;
+-- 
+2.56.1.windows.2
+

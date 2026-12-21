@@ -1,0 +1,42 @@
+From 14c94cdad51a32aa15e793df4121f410d8ae7ab7 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 02:47:00 -0800
+Subject: [PATCH 15/44] sim2real: shadow rays stop at the first hit (P-001)
+
+A shadow ray only asks whether anything lies before tMax, but upstream
+traces it with OPTIX_RAY_FLAG_NONE, so OptiX keeps searching for the
+closest occluder. Trace with TERMINATE_ON_FIRST_HIT | DISABLE_CLOSESTHIT
+(the shadow hit groups have no closest-hit program; alpha-tested
+geometry still runs its any-hit program before a hit is accepted).
+
+Bit-identical (9 frames, all channels); "Trace shadow rays" -24%,
+GPU kernels -1.8% per frame.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/optix.cu | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/gpu/optix.cu b/src/pbrt/gpu/optix.cu
+index dd37988..12927fb 100644
+--- a/src/pbrt/gpu/optix.cu
++++ b/src/pbrt/gpu/optix.cu
+@@ -256,7 +256,14 @@ extern "C" __global__ void __raygen__shadow() {
+              sr.ray.d.x, sr.ray.d.y, sr.ray.d.z);
+ 
+     uint32_t missed = 0;
+-    Trace(params.traversable, sr.ray, sr.tMax, OPTIX_RAY_FLAG_NONE, missed);
++    // sim2real: a shadow ray only needs to know whether anything lies before
++    // tMax, so stop traversal at the first accepted hit instead of searching
++    // for the closest one. The shadow hit groups have no closest-hit program;
++    // alpha-tested geometry still runs its any-hit program first.
++    Trace(params.traversable, sr.ray, sr.tMax,
++          OptixRayFlags(OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT |
++                        OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT),
++          missed);
+ 
+     RecordShadowRayResult(sr, &params.pixelSampleState, !missed);
+ }
+-- 
+2.56.1.windows.2
+

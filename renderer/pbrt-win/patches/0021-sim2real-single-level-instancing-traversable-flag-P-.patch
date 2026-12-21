@@ -1,0 +1,44 @@
+From 22d328f362a3140627b95f77373e42c3d1a8f28c Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:48:48 -0800
+Subject: [PATCH 21/44] sim2real: single-level instancing traversable flag
+ (P-007)
+
+The OptiX pipeline was compiled with
+OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_ANY, although pbrt always builds one
+IAS whose instances point straight at GASes (non-instanced geometry and
+every object instance alike), with motion blur off. Declaring
+ALLOW_SINGLE_LEVEL_INSTANCING lets OptiX drop the general multi-level
+transform handling in traversal and in the transform intrinsics.
+
+Bit-identical (9 frames, all channels). Trace closest hit -4.6%, GPU
+kernels -1.4%, steady s/frame 2.154 -> 2.058 (3 alternating pairs).
+Finder F-010.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/aggregate.cpp | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index f3334b6..dfde962 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -1052,7 +1052,13 @@ int OptiXAggregate::addHGRecords(const BVH &bvh) {
+ 
+ OptixPipelineCompileOptions OptiXAggregate::getPipelineCompileOptions() {
+     OptixPipelineCompileOptions pipelineCompileOptions = {};
+-    pipelineCompileOptions.traversableGraphFlags = OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_ANY;
++    // sim2real: the traversable graph is always one IAS whose instances point straight at
++    // GASes (non-instanced geometry and every object instance alike: up to three GAS
++    // instances per use, see below), and motion blur is off. Telling OptiX so lets it
++    // drop the general multi-level transform handling (OptiX guide: transform
++    // intrinsics are as cheap as with no instancing when single-level is declared).
++    pipelineCompileOptions.traversableGraphFlags =
++        OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING;
+     pipelineCompileOptions.usesMotionBlur = false;
+     pipelineCompileOptions.numPayloadValues = 3;
+     pipelineCompileOptions.numAttributeValues = 4;
+-- 
+2.56.1.windows.2
+

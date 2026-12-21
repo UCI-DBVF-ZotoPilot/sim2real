@@ -54,7 +54,7 @@ $PIN = @{
     VcpkgCommit  = '2b79905a'
     IsetcamCommit = '111564fa'; Iset3dCommit = 'b26f005'
     PbrtBase     = 'db02147'
-    PbrtTree     = '53877ce5d76068dbec9ca3e81eae55bb9c6100ac'
+    PbrtTree     = '994e2fa06d17c514e4b6d2c3a9e5476b64d9410f'
     MatlabRelease = 'R2026b'
     MatlabRoot   = 'C:\Program Files\MATLAB\R2026b'
     MpmUrl       = 'https://www.mathworks.com/mpm/win64/mpm'

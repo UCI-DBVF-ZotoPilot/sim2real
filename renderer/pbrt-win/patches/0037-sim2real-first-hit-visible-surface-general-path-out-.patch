@@ -1,0 +1,156 @@
+From 297392bf8e528cc4800d928e06c67d457473c41d Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 09:31:02 -0800
+Subject: [PATCH 37/44] sim2real: first-hit visible surface, general path out
+ of line (P-022)
+
+The general depth-0 VisibleSurface path (all fields, or the 16-sample
+albedo estimate) was inlined into every material kernel. Even when it
+never runs (this film keeps only p and time, P-019's in-place path),
+its SurfaceInteraction and sample arrays sized the kernels' stack
+frames. It is now one out-of-line function (__noinline__ on the GPU)
+with the same code; the in-place path covers every mask without
+albedo. Same values in every case.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/wavefront/surfscatter.cpp | 106 ++++++++++++++---------------
+ 1 file changed, 53 insertions(+), 53 deletions(-)
+
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index aec79c5..0666beb 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -58,6 +58,50 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(int wavefrontDepth,
+ // mapping, normal mapping, filtered (non-constant) texture lookups, and the visible
+ // surface's dz channels. For the listed materials, whose CanEvaluateTextures() names
+ // every texture they evaluate, skip computing them when none of those can happen.
++// sim2real: VisibleSurface at the first hit, general form (all fields / albedo); see the
++// call in EvaluateMaterialAndBSDF. Out of line on the GPU on purpose.
++#ifdef __CUDACC__
++#define S2R_NOINLINE __noinline__
++#else
++#define S2R_NOINLINE
++#endif
++S2R_NOINLINE PBRT_CPU_GPU static VisibleSurface S2RVisibleSurfaceGeneral(
++    BSDF bsdf, Point3fi pi, Normal3f n, Normal3f ns, Point2f uv, Vector3f wo, Float time,
++    Vector3f dpdx, Vector3f dpdy, bool needsAlbedo, SampledWavelengths lambda) {
++    SurfaceInteraction isect;
++    isect.pi = pi;
++    isect.n = n;
++    isect.shading.n = ns;
++    isect.uv = uv;
++    isect.wo = wo;
++    isect.time = time;
++    isect.dpdx = dpdx;
++    isect.dpdy = dpdy;
++
++    // Estimate BSDF's albedo
++    // Define sample arrays _ucRho_ and _uRho_ for reflectance estimate
++    constexpr int nRhoSamples = 16;
++    const Float ucRho[nRhoSamples] = {
++        0.75741637, 0.37870818, 0.7083487, 0.18935409, 0.9149363, 0.35417435,
++        0.5990858,  0.09467703, 0.8578725, 0.45746812, 0.686759,  0.17708716,
++        0.9674518,  0.2995429,  0.5083201, 0.047338516};
++    const Point2f uRho[nRhoSamples] = {
++        Point2f(0.855985, 0.570367), Point2f(0.381823, 0.851844),
++        Point2f(0.285328, 0.764262), Point2f(0.733380, 0.114073),
++        Point2f(0.542663, 0.344465), Point2f(0.127274, 0.414848),
++        Point2f(0.964700, 0.947162), Point2f(0.594089, 0.643463),
++        Point2f(0.095109, 0.170369), Point2f(0.825444, 0.263359),
++        Point2f(0.429467, 0.454469), Point2f(0.244460, 0.816459),
++        Point2f(0.756135, 0.731258), Point2f(0.516165, 0.152852),
++        Point2f(0.180888, 0.214174), Point2f(0.898579, 0.503897)};
++
++    // 16 BSDF samples per camera hit, read only by the film's Albedo channels; zero
++    // (unused) when the film does not write them.
++    SampledSpectrum albedo =
++        needsAlbedo ? bsdf.rho(isect.wo, ucRho, uRho) : SampledSpectrum(0.f);
++    return VisibleSurface(isect, albedo, lambda);
++}
++
+ struct S2RConstantTexturesOnly {
+     PBRT_CPU_GPU
+     bool CanEvaluate(std::initializer_list<FloatTexture> ftex,
+@@ -196,7 +240,7 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+ 
+             // Initialize _VisibleSurface_ at first intersection if necessary
+             if (w.depth == 0 && initializeVisibleSurface &&
+-                visibleSurfaceFields != S2RVS_ALL) {
++                visibleSurfaceFields != S2RVS_ALL && !(visibleSurfaceFields & S2RVS_ALBEDO)) {
+                 // sim2real: the same VisibleSurface fields, built in place. The general path
+                 // below builds a SurfaceInteraction on the stack and calls the out-of-line
+                 // VisibleSurface constructor, which costs ~90 ms/frame of local-memory traffic
+@@ -221,61 +265,17 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+                     vs.dpdx = dpdx;
+                     vs.dpdy = dpdy;
+                 }
+-                if (visibleSurfaceFields & S2RVS_ALBEDO) {
+-                    constexpr int nRhoSamples = 16;
+-                    const Float ucRho[nRhoSamples] = {
+-                        0.75741637, 0.37870818, 0.7083487, 0.18935409, 0.9149363, 0.35417435,
+-                        0.5990858,  0.09467703, 0.8578725, 0.45746812, 0.686759,  0.17708716,
+-                        0.9674518,  0.2995429,  0.5083201, 0.047338516};
+-                    const Point2f uRho[nRhoSamples] = {
+-                        Point2f(0.855985, 0.570367), Point2f(0.381823, 0.851844),
+-                        Point2f(0.285328, 0.764262), Point2f(0.733380, 0.114073),
+-                        Point2f(0.542663, 0.344465), Point2f(0.127274, 0.414848),
+-                        Point2f(0.964700, 0.947162), Point2f(0.594089, 0.643463),
+-                        Point2f(0.095109, 0.170369), Point2f(0.825444, 0.263359),
+-                        Point2f(0.429467, 0.454469), Point2f(0.244460, 0.816459),
+-                        Point2f(0.756135, 0.731258), Point2f(0.516165, 0.152852),
+-                        Point2f(0.180888, 0.214174), Point2f(0.898579, 0.503897)};
+-                    vs.albedo = needsAlbedo ? bsdf.rho(w.wo, ucRho, uRho) : SampledSpectrum(0.f);
+-                }
+                 S2RStoreVisibleSurface(pixelSampleState.visibleSurface, w.pixelIndex, vs,
+                                        visibleSurfaceFields);
+             } else if (w.depth == 0 && initializeVisibleSurface) {
+-                SurfaceInteraction isect;
+-                isect.pi = w.pi;
+-                isect.n = w.n;
+-                isect.shading.n = ns;
+-                isect.uv = w.uv;
+-                isect.wo = w.wo;
+-                isect.time = w.time;
+-                isect.dpdx = dpdx;
+-                isect.dpdy = dpdy;
+-
+-                // Estimate BSDF's albedo
+-                // Define sample arrays _ucRho_ and _uRho_ for reflectance estimate
+-                constexpr int nRhoSamples = 16;
+-                const Float ucRho[nRhoSamples] = {
+-                    0.75741637, 0.37870818, 0.7083487, 0.18935409, 0.9149363, 0.35417435,
+-                    0.5990858,  0.09467703, 0.8578725, 0.45746812, 0.686759,  0.17708716,
+-                    0.9674518,  0.2995429,  0.5083201, 0.047338516};
+-                const Point2f uRho[nRhoSamples] = {
+-                    Point2f(0.855985, 0.570367), Point2f(0.381823, 0.851844),
+-                    Point2f(0.285328, 0.764262), Point2f(0.733380, 0.114073),
+-                    Point2f(0.542663, 0.344465), Point2f(0.127274, 0.414848),
+-                    Point2f(0.964700, 0.947162), Point2f(0.594089, 0.643463),
+-                    Point2f(0.095109, 0.170369), Point2f(0.825444, 0.263359),
+-                    Point2f(0.429467, 0.454469), Point2f(0.244460, 0.816459),
+-                    Point2f(0.756135, 0.731258), Point2f(0.516165, 0.152852),
+-                    Point2f(0.180888, 0.214174), Point2f(0.898579, 0.503897)};
+-
+-                // sim2real: 16 BSDF samples per camera hit, read only by the film's
+-                // Albedo channels; zero (unused) when the film does not write them.
+-                SampledSpectrum albedo = needsAlbedo ? bsdf.rho(isect.wo, ucRho, uRho)
+-                                                     : SampledSpectrum(0.f);
+-
+-                S2RStoreVisibleSurface(pixelSampleState.visibleSurface, w.pixelIndex,
+-                                       VisibleSurface(isect, albedo, lambda),
+-                                       visibleSurfaceFields);
++                // sim2real: the general path (all fields, or the albedo estimate) lives in
++                // an out-of-line function, so its SurfaceInteraction and 16-sample albedo
++                // arrays do not enlarge the stack frame of every material kernel.
++                S2RStoreVisibleSurface(
++                    pixelSampleState.visibleSurface, w.pixelIndex,
++                    S2RVisibleSurfaceGeneral(bsdf, w.pi, w.n, ns, w.uv, w.wo, w.time, dpdx,
++                                             dpdy, needsAlbedo, lambda),
++                    visibleSurfaceFields);
+             }
+ 
+             // Sample BSDF and enqueue indirect ray at intersection point
+-- 
+2.56.1.windows.2
+

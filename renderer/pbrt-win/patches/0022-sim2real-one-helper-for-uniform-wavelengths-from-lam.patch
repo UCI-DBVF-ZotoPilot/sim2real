@@ -1,0 +1,111 @@
+From 16efa017fed07c21126363409dc939d5c502e058 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:49:08 -0800
+Subject: [PATCH 22/44] sim2real: one helper for uniform wavelengths from
+ lambda[0] (P-005 hardening)
+
+SampledWavelengths::SampleUniform and the compact queue layout's
+SOA<SampledWavelengths>::Expand (P-005) each carried their own copy of
+the loop that builds the 16 wavelengths and pdfs from the first one.
+Both now call SampledWavelengths::FromFirstUniform(lambda0, min, max),
+so they compute the same function by construction (validator condition
+on P-005).
+
+Its two divisions, (max - min) / N and 1 / (max - min), use __fdiv_rn
+on the GPU: under --use_fast_math a plain '/' becomes an exact constant
+fold or an approximate division depending on what the compiler sees at
+the call site, which is the suspected source of the CUDA 12.9 vs 13.5
+bit difference in these values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/soa.h      | 14 +++-----------
+ src/pbrt/util/spectrum.h | 30 ++++++++++++++++++++++++++----
+ 2 files changed, 29 insertions(+), 15 deletions(-)
+
+diff --git a/src/pbrt/util/soa.h b/src/pbrt/util/soa.h
+index ebb548f..4616d7a 100644
+--- a/src/pbrt/util/soa.h
++++ b/src/pbrt/util/soa.h
+@@ -249,20 +249,12 @@ struct SOA<SampledWavelengths> {
+     void Store(int i, const SampledWavelengths &wl) { (*this)[i] = wl; }
+ 
+     // sim2real: rebuild what SampledWavelengths::SampleUniform(u) returned for this
+-    // lambda[0], with the same arithmetic (then TerminateSecondary()'s if flagged).
++    // lambda[0], through the same helper (FromFirstUniform) (then TerminateSecondary()'s if flagged).
+     PBRT_CPU_GPU
+     static SampledWavelengths Expand(Float l0) {
+         bool terminated = l0 < 0;
+-        SampledWavelengths l;
+-        l.lambda[0] = terminated ? -l0 : l0;
+-        Float delta = (Lambda_max - Lambda_min) / NSpectrumSamples;
+-        for (int i = 1; i < NSpectrumSamples; ++i) {
+-            l.lambda[i] = l.lambda[i - 1] + delta;
+-            if (l.lambda[i] > Lambda_max)
+-                l.lambda[i] = Lambda_min + (l.lambda[i] - Lambda_max);
+-        }
+-        for (int i = 0; i < NSpectrumSamples; ++i)
+-            l.pdf[i] = 1 / (Lambda_max - Lambda_min);
++        SampledWavelengths l = SampledWavelengths::FromFirstUniform(
++            terminated ? -l0 : l0, Lambda_min, Lambda_max);
+         if (terminated) {
+             for (int i = 1; i < NSpectrumSamples; ++i)
+                 l.pdf[i] = 0;
+diff --git a/src/pbrt/util/spectrum.h b/src/pbrt/util/spectrum.h
+index cba9eaf..ef39232 100644
+--- a/src/pbrt/util/spectrum.h
++++ b/src/pbrt/util/spectrum.h
+@@ -324,11 +324,23 @@ class SampledWavelengths {
+     PBRT_CPU_GPU
+     static SampledWavelengths SampleUniform(Float u, Float lambda_min = Lambda_min,
+                                             Float lambda_max = Lambda_max) {
+-        SampledWavelengths swl;
+         // Sample first wavelength using _u_
+-        swl.lambda[0] = Lerp(u, lambda_min, lambda_max);
++        return FromFirstUniform(Lerp(u, lambda_min, lambda_max), lambda_min, lambda_max);
++    }
++
++    // sim2real: the rest of SampleUniform given its first wavelength. Shared with the
++    // compact queue layout (SOA<SampledWavelengths>::Expand, util/soa.h), so both compute
++    // the same function. The two divisions are IEEE round-to-nearest on the GPU too
++    // (__fdiv_rn): under --use_fast_math a plain '/' compiles to an exact constant fold
++    // or to an approximate division depending on what the compiler can see at each call
++    // site, which differed between call sites and between CUDA versions.
++    PBRT_CPU_GPU
++    static SampledWavelengths FromFirstUniform(Float lambda0, Float lambda_min = Lambda_min,
++                                               Float lambda_max = Lambda_max) {
++        SampledWavelengths swl;
++        swl.lambda[0] = lambda0;
+         // Initialize _lambda_ for remaining wavelengths
+-        Float delta = (lambda_max - lambda_min) / NSpectrumSamples;
++        Float delta = S2RDivRN(lambda_max - lambda_min, Float(NSpectrumSamples));
+         for (int i = 1; i < NSpectrumSamples; ++i) {
+             swl.lambda[i] = swl.lambda[i - 1] + delta;
+             if (swl.lambda[i] > lambda_max)
+@@ -336,12 +348,22 @@ class SampledWavelengths {
+         }
+ 
+         // Compute PDF for sampled wavelengths
++        Float pdf = S2RDivRN(Float(1), lambda_max - lambda_min);
+         for (int i = 0; i < NSpectrumSamples; ++i)
+-            swl.pdf[i] = 1 / (lambda_max - lambda_min);
++            swl.pdf[i] = pdf;
+ 
+         return swl;
+     }
+ 
++    PBRT_CPU_GPU
++    static Float S2RDivRN(Float a, Float b) {
++#if defined(PBRT_IS_GPU_CODE) && !defined(PBRT_FLOAT_AS_DOUBLE)
++        return __fdiv_rn(a, b);
++#else
++        return a / b;
++#endif
++    }
++
+     PBRT_CPU_GPU
+     Float operator[](int i) const { return lambda[i]; }
+     PBRT_CPU_GPU
+-- 
+2.56.1.windows.2
+

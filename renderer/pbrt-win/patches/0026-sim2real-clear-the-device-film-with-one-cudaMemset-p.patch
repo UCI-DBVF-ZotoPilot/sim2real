@@ -1,0 +1,122 @@
+From acf1e6f6c15698da9229f62726635e98c233f106 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:57:40 -0800
+Subject: [PATCH 26/44] sim2real: clear the device film with one cudaMemset per
+ frame (P-011)
+
+Sequence mode reset the film between frames with a per-pixel kernel
+(GBufferFilm::ResetPixel = memset of one ~700-byte pixel per thread).
+Each thread writes its own struct, so a warp's stores do not combine
+and the 790 MB clear ran far below memory-fill speed. When the pixels
+are in plain device memory (sim2real device film) the same bytes are
+now zeroed with one cudaMemset; otherwise the kernel path is kept.
+Finder F-016.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp                 |  7 +++++++
+ src/pbrt/film.h                   |  3 +++
+ src/pbrt/sim2real/device_film.cpp | 10 ++++++++++
+ src/pbrt/sim2real/device_film.h   |  3 +++
+ src/pbrt/wavefront/integrator.cpp | 16 ++++++++++------
+ 5 files changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index c774ad5..97cb738 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -805,6 +805,13 @@ size_t GBufferFilm::S2RFilmBytes() const {
+     return size_t(pixelBounds.Area()) * sizeof(Pixel);
+ }
+ 
++bool GBufferFilm::S2RZeroAllPixels() const {
++    if (!pixelsOnDevice)
++        return false;
++    sim2real::ZeroDeviceFilm(pixelData, S2RFilmBytes());
++    return true;
++}
++
+ GBufferFilm::S2ROutputJob GBufferFilm::S2RTakeOutput(ImageMetadata metadata,
+                                                      void *hostPixels,
+                                                      Float splatScale) {
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 49bfa47..bacbd1e 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -422,6 +422,9 @@ class GBufferFilm : public FilmBase {
+     std::string ToString() const;
+     // spectralFilm also resets more properties here, need to check whether we need later. --Zhenyi
+     PBRT_CPU_GPU void ResetPixel(Point2i p) { std::memset(&PixelAt(p), 0, sizeof(Pixel)); }  // sim2real
++    // sim2real: ResetPixel for every pixel as one cudaMemset when the pixels are in device
++    // memory (sequence mode, per frame). Returns false (nothing done) otherwise.
++    bool S2RZeroAllPixels() const;
+ 
+   private:
+    // Copied from spectralFilm, hard coded nBuckets, lambdaMin and lambdaMax --
+diff --git a/src/pbrt/sim2real/device_film.cpp b/src/pbrt/sim2real/device_film.cpp
+index e054626..420c175 100644
+--- a/src/pbrt/sim2real/device_film.cpp
++++ b/src/pbrt/sim2real/device_film.cpp
+@@ -63,6 +63,16 @@ void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBy
+ #endif
+ }
+ 
++void ZeroDeviceFilm(void *devicePtr, size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    if (cudaDeviceSynchronize() != cudaSuccess || cudaMemset(devicePtr, 0, nBytes) != cudaSuccess)
++        LOG_FATAL("sim2real device film: clear failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++#else
++    LOG_FATAL("sim2real device film: not a GPU build");
++#endif
++}
++
+ void *AllocPinnedHost(size_t nBytes) {
+ #ifdef PBRT_BUILD_GPU_RENDERER
+     void *ptr = nullptr;
+diff --git a/src/pbrt/sim2real/device_film.h b/src/pbrt/sim2real/device_film.h
+index 48a0e0e..86d06fa 100644
+--- a/src/pbrt/sim2real/device_film.h
++++ b/src/pbrt/sim2real/device_film.h
+@@ -30,6 +30,9 @@ std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
+ // asynchronous output, wavefront.cpp; hostPtr from AllocPinnedHost).
+ void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes);
+ 
++// Waits for the GPU, then sets nBytes of device film back to zero (its initial state).
++void ZeroDeviceFilm(void *devicePtr, size_t nBytes);
++
+ // Page-locked host memory (cudaMallocHost) for fast device-to-host copies.
+ void *AllocPinnedHost(size_t nBytes);
+ void FreePinnedHost(void *ptr);
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 0aebf59..96f43d3 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -569,14 +569,18 @@ void WavefrontPathIntegrator::S2RBeginFrame(const sim2real::SequenceFrame &frame
+     lightSampler = LightSampler::Create(sim2real::SequenceLightSamplerName(),
+                                         pstd::MakeConstSpan(allLights), alloc);
+ 
+-    // Film pixels back to their initial all-zero state
++    // Film pixels back to their initial all-zero state: one cudaMemset when the
++    // g-buffer film lives in device memory (one thread per ~700-byte pixel does not
++    // coalesce), else the per-pixel kernel.
+     Bounds2i pixelBounds = film.PixelBounds();
+     Vector2i resolution = pixelBounds.Diagonal();
+-    ParallelFor(
+-        "Reset pixels", resolution.x * resolution.y, PBRT_CPU_GPU_LAMBDA(int i) {
+-            int x = i % resolution.x, y = i / resolution.x;
+-            film.ResetPixel(pixelBounds.pMin + Vector2i(x, y));
+-        });
++    const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>();
++    if (!(gbFilm && gbFilm->S2RZeroAllPixels()))
++        ParallelFor(
++            "Reset pixels", resolution.x * resolution.y, PBRT_CPU_GPU_LAMBDA(int i) {
++                int x = i % resolution.x, y = i / resolution.x;
++                film.ResetPixel(pixelBounds.pMin + Vector2i(x, y));
++            });
+ #ifdef PBRT_BUILD_GPU_RENDERER
+     GPUWait();
+ #endif
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,240 @@
+From 7260ed6121fef5bbccfd25c02f9a2d66ef194e92 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 09:10:19 -0800
+Subject: [PATCH 36/44] sim2real: thin material work items (P-020)
+
+The material queue items carried the whole path state of the ray that
+hit (16 wavelengths, beta, r_u, depth, time, pixel index, flags, eta
+scale) next to the hit geometry, so closest hit wrote and the material
+kernels read it a second time although it is still in the current ray
+queue, which nothing writes while the material kernels run. The items
+now keep the hit geometry, the medium interface and the index of the
+ray (rayIndex); the material kernels reload the path state from that
+ray. Same values, ~half the bytes per item, less VRAM per slot.
+
+Media: the medium-sample kernel changes a ray's state before it pushes
+a material item, so medium-sample items carry the ray index too (-1 for
+misses) and the kernel writes its updated state back to that ray's slot
+before the push; nothing else reads the slot at that depth. CPU and
+OptiX intersection both pass the ray index. Finder switch S2R_FX_THIN
+(INDEX.md, thin material items), extended to media.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/optix.cu              |  3 ++-
+ src/pbrt/wavefront/aggregate.cpp   |  3 ++-
+ src/pbrt/wavefront/intersect.h     |  8 +++++---
+ src/pbrt/wavefront/media.cpp       | 15 ++++++++++++++-
+ src/pbrt/wavefront/surfscatter.cpp | 15 ++++++++++++++-
+ src/pbrt/wavefront/workitems.h     |  9 +++++++++
+ src/pbrt/wavefront/workitems.soa   | 14 ++++++--------
+ 7 files changed, 52 insertions(+), 15 deletions(-)
+
+diff --git a/src/pbrt/gpu/optix.cu b/src/pbrt/gpu/optix.cu
+index 57fee6d..5e5d324 100644
+--- a/src/pbrt/gpu/optix.cu
++++ b/src/pbrt/gpu/optix.cu
+@@ -158,7 +158,8 @@ static __forceinline__ __device__ void ProcessClosestIntersection(
+     EnqueueWorkAfterIntersection(r, rayMedium, optixGetRayTmax(), intr, params.mediumSampleQueue,
+                                  params.nextRayQueue, params.hitAreaLightQueue,
+                                  params.basicEvalMaterialQueue,
+-                                 params.universalEvalMaterialQueue);
++                                 params.universalEvalMaterialQueue,
++                                 rayIndex);  // sim2real: thin material items
+ }
+ 
+ static __forceinline__ __device__ Transform getWorldFromInstance() {
+diff --git a/src/pbrt/wavefront/aggregate.cpp b/src/pbrt/wavefront/aggregate.cpp
+index ad22492..da6303d 100644
+--- a/src/pbrt/wavefront/aggregate.cpp
++++ b/src/pbrt/wavefront/aggregate.cpp
+@@ -53,7 +53,8 @@ void CPUAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+             // FIXME? Second arg r.ray.medium doesn't match OptiX path
+             EnqueueWorkAfterIntersection(
+                 r, r.ray.medium, si->tHit, si->intr, mediumSampleQueue, nextRayQueue,
+-                hitAreaLightQueue, basicEvalMaterialQueue, universalEvalMaterialQueue);
++                hitAreaLightQueue, basicEvalMaterialQueue, universalEvalMaterialQueue,
++                index);  // sim2real: thin material items
+     });
+ }
+ 
+diff --git a/src/pbrt/wavefront/intersect.h b/src/pbrt/wavefront/intersect.h
+index 310173a..9873ebe 100644
+--- a/src/pbrt/wavefront/intersect.h
++++ b/src/pbrt/wavefront/intersect.h
+@@ -49,7 +49,7 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+     RayWorkItem r, Medium rayMedium, float tMax, SurfaceInteraction intr,
+     MediumSampleQueue *mediumSampleQueue, RayQueue *nextRayQueue,
+     HitAreaLightQueue *hitAreaLightQueue, MaterialEvalQueue *basicEvalMaterialQueue,
+-    MaterialEvalQueue *universalEvalMaterialQueue) {
++    MaterialEvalQueue *universalEvalMaterialQueue, int rayIndex) {
+     MediumInterface mediumInterface =
+         intr.mediumInterface ? *intr.mediumInterface : MediumInterface(rayMedium);
+ 
+@@ -82,7 +82,8 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+                                                      intr.shading.dndu,
+                                                      intr.shading.dndv,
+                                                      intr.faceIndex,
+-                                                     mediumInterface});
++                                                     mediumInterface,
++                                                     rayIndex});
+         return;
+     }
+ 
+@@ -148,7 +149,8 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+                                                r.beta,
+                                                r.r_u,
+                                                r.etaScale,
+-                                               mediumInterface});
++                                               mediumInterface,
++                                               rayIndex});
+     };
+     material.Dispatch(enqueue);
+ 
+diff --git a/src/pbrt/wavefront/media.cpp b/src/pbrt/wavefront/media.cpp
+index ffcc040..205dc14 100644
+--- a/src/pbrt/wavefront/media.cpp
++++ b/src/pbrt/wavefront/media.cpp
+@@ -24,6 +24,7 @@ void WavefrontPathIntegrator::SampleMediumInteraction(int wavefrontDepth) {
+         return;
+ 
+     RayQueue *nextRayQueue = NextRayQueue(wavefrontDepth);
++    RayQueue *rayQueue = CurrentRayQueue(wavefrontDepth);  // sim2real: thin material items
+     ForAllQueued(
+         "Sample medium interaction", mediumSampleQueue, maxQueueSize,
+         PBRT_CPU_GPU_LAMBDA(MediumSampleWorkItem w) {
+@@ -220,6 +221,17 @@ void WavefrontPathIntegrator::SampleMediumInteraction(int wavefrontDepth) {
+ 
+             PBRT_DBG("Enqueuing for material eval, mtl tag %d", material.Tag());
+ 
++            // sim2real: thin material items read the path state from the ray that hit
++            // (workitems.soa). This ray's state was updated by the medium, so write it back
++            // to its slot first; nothing else reads that slot at this depth.
++            DCHECK_GE(w.rayIndex, 0);
++            rayQueue->lambda[w.rayIndex] = lambda;
++            rayQueue->beta[w.rayIndex] = beta;
++            rayQueue->r_u[w.rayIndex] = r_u;
++            rayQueue->depth[w.rayIndex] = w.depth;
++            rayQueue->pixelIndex[w.rayIndex] = w.pixelIndex;
++            rayQueue->anyNonSpecularBounces[w.rayIndex] = w.anyNonSpecularBounces;
++            rayQueue->etaScale[w.rayIndex] = w.etaScale;
+             auto enqueue = [=](auto ptr) {
+                 using Material = typename std::remove_reference_t<decltype(*ptr)>;
+                 q->Push<MaterialEvalWorkItem<Material>>(
+@@ -244,7 +256,8 @@ void WavefrontPathIntegrator::SampleMediumInteraction(int wavefrontDepth) {
+                                                    beta,
+                                                    r_u,
+                                                    w.etaScale,
+-                                                   w.mediumInterface});
++                                                   w.mediumInterface,
++                                                   w.rayIndex});
+             };
+             material.Dispatch(enqueue);
+         });
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index 32b3287..aec79c5 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -101,10 +101,23 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+         std::is_same_v<TextureEvaluator, BasicTextureEvaluator> ? "Basic" : "Universal");
+ 
+     RayQueue *nextRayQueue = NextRayQueue(wavefrontDepth);
++    RayQueue *rayQueue = CurrentRayQueue(wavefrontDepth);  // sim2real: thin items
+     auto queue = evalQueue->Get<MaterialEvalWorkItem<ConcreteMaterial>>();
+     ForAllQueued(
+         desc.c_str(), queue, maxQueueSize,
+-        PBRT_CPU_GPU_LAMBDA(const MaterialEvalWorkItem<ConcreteMaterial> w) {
++        PBRT_CPU_GPU_LAMBDA(const MaterialEvalWorkItem<ConcreteMaterial> wThin) {
++            // sim2real: thin material items (workitems.soa): the path state comes from the
++            // ray that hit, which is still in the current ray queue unchanged.
++            MaterialEvalWorkItem<ConcreteMaterial> w = wThin;
++            const int ri = wThin.rayIndex;
++            w.lambda = rayQueue->lambda[ri];
++            w.beta = rayQueue->beta[ri];
++            w.r_u = rayQueue->r_u[ri];
++            w.depth = rayQueue->depth[ri];
++            w.time = rayQueue->ray.time[ri];
++            w.pixelIndex = rayQueue->pixelIndex[ri];
++            w.anyNonSpecularBounces = rayQueue->anyNonSpecularBounces[ri];
++            w.etaScale = rayQueue->etaScale[ri];
+             // Evaluate material and BSDF for ray intersection
+             TextureEvaluator texEval;
+             // Compute differentials for position and $(u,v)$ at intersection point
+diff --git a/src/pbrt/wavefront/workitems.h b/src/pbrt/wavefront/workitems.h
+index 35e5505..4ade25a 100644
+--- a/src/pbrt/wavefront/workitems.h
++++ b/src/pbrt/wavefront/workitems.h
+@@ -348,6 +348,10 @@ struct MediumSampleWorkItem {
+     Normal3f dndus, dndvs;
+     int faceIndex;
+     MediumInterface mediumInterface;
++    // sim2real: index of the ray in the current ray queue (surface hits only; -1 for
++    // misses). The media kernel writes its updated path state back to that ray before it
++    // pushes a thin material item (see workitems.soa).
++    int rayIndex = -1;
+ };
+ 
+ // MediumScatterWorkItem Definition
+@@ -427,6 +431,10 @@ struct MaterialEvalWorkItem {
+     S2RPathProb r_u;  // sim2real: see S2RPathProb
+     Float etaScale;
+     MediumInterface mediumInterface;
++    // sim2real: index of the ray in the current ray queue. The queue stores only the hit
++    // geometry and this index (workitems.soa); the kernels reload the path state fields
++    // above from the ray (WavefrontPathIntegrator::S2RLoadMaterialItem).
++    int rayIndex;
+ };
+ 
+ #include "wavefront_workitems_soa.h"
+@@ -586,6 +594,7 @@ class MediumSampleQueue : public WorkQueue<MediumSampleWorkItem> {
+         this->specularBounce[index] = specularBounce;
+         this->anyNonSpecularBounces[index] = anyNonSpecularBounces;
+         this->etaScale[index] = etaScale;
++        this->rayIndex[index] = -1;  // sim2real: no surface hit
+         return index;
+     }
+ 
+diff --git a/src/pbrt/wavefront/workitems.soa b/src/pbrt/wavefront/workitems.soa
+index 7c60fb3..5525a86 100644
+--- a/src/pbrt/wavefront/workitems.soa
++++ b/src/pbrt/wavefront/workitems.soa
+@@ -142,6 +142,7 @@ soa MediumSampleWorkItem {
+     int anyNonSpecularBounces;
+     Float etaScale;
+     MediumInterface mediumInterface;
++    int rayIndex;
+ };
+ 
+ soa MediumScatterWorkItem<ConcretePhaseFunction> {
+@@ -157,11 +158,12 @@ soa MediumScatterWorkItem<ConcretePhaseFunction> {
+     int pixelIndex;
+ };
+ 
++// sim2real: thin material items. The queue keeps the hit geometry and the index of the ray
++// that hit (rayIndex); the path state (lambda, beta, r_u, depth, time, pixelIndex,
++// anyNonSpecularBounces, etaScale) is read back from that ray in the current ray queue,
++// which nothing writes while the material kernels run. Same values, half the bytes.
+ soa MaterialEvalWorkItem<ConcreteMaterial> {
+     const ConcreteMaterial *material;
+-    SampledWavelengths lambda;
+-    SampledSpectrum beta;
+-    S2RPathProb r_u;
+     Point3fi pi;
+     Normal3f n, ns;
+     Vector3f dpdu, dpdv;
+@@ -169,11 +171,7 @@ soa MaterialEvalWorkItem<ConcreteMaterial> {
+     Normal3f dndus, dndvs;
+     Vector3f wo;
+     Point2f uv;
+-    int depth;
+     int faceIndex;
+-    Float time;
+-    int anyNonSpecularBounces;
+-    Float etaScale;
+     MediumInterface mediumInterface;
+-    int pixelIndex;
++    int rayIndex;
+ };
+-- 
+2.56.1.windows.2
+

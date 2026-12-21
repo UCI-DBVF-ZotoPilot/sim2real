@@ -1,0 +1,556 @@
+From 845620a2be545f44d4debf1d46af7b34471bf167 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:14:38 -0800
+Subject: [PATCH 41/44] sim2real: batch the triangle BVH builds and keep the
+ queues in device memory (P-026)
+
+Start-up of a sequence job built 111 instance definitions (1487 meshes)
+one at a time: two device allocations per mesh, several GPU waits per
+BVH, and managed memory touched by the CPU between builds. Now all
+meshes are read and prepared in parallel while the GPU is idle, then
+uploaded, built and compacted as one batch with the same build inputs
+and flags. Scenes that use displacement still prepare on one thread on
+Windows.
+
+The wavefront queue arrays move from managed to zeroed device memory.
+PBRT_S2R_DEVICE_QUEUES=0 keeps them managed.
+
+First EXR of the 61-drone scene after 2.7 s instead of 8.3 s; 61-frame
+jobs are 5.3 s (sun-only 64 spp) and 6.2 s (128 spp) shorter. Frames are
+bit-identical.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/aggregate.cpp        | 260 +++++++++++++++++++++++-------
+ src/pbrt/gpu/aggregate.h          |  16 +-
+ src/pbrt/gpu/memory.cpp           |  20 +++
+ src/pbrt/gpu/memory.h             |  19 +++
+ src/pbrt/sim2real/README.md       |   1 +
+ src/pbrt/wavefront/integrator.cpp |  40 +++--
+ 6 files changed, 283 insertions(+), 73 deletions(-)
+
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index 3cfa9cc..8535c4a 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -357,17 +357,154 @@ std::map<int, TriQuadMesh> OptiXAggregate::PreparePLYMeshes(
+     return plyMeshes;
+ }
+ 
+-OptiXAggregate::BVH OptiXAggregate::buildBVHForTriangles(
++// sim2real (P-026): one definition's (or the scene's) triangle BVH, ready to build.
++struct OptiXAggregate::S2RTriangleBuild {
++    BVH bvh;
++    std::vector<TriangleMesh *> meshes;
++    // The inputs point into the two vectors below; moving the struct keeps that valid.
++    std::vector<OptixBuildInput> inputs;
++    std::vector<CUdeviceptr> vertexPtrs;
++    std::vector<uint32_t> flags;
++
++    S2RTriangleBuild() = default;
++    S2RTriangleBuild(S2RTriangleBuild &&) = default;
++    S2RTriangleBuild &operator=(S2RTriangleBuild &&) = default;
++    S2RTriangleBuild(const S2RTriangleBuild &) = delete;
++    S2RTriangleBuild &operator=(const S2RTriangleBuild &) = delete;
++};
++
++// sim2real (P-026): same build inputs, flags and compaction as one buildOptixBVH() call
++// per BVH, but with one upload, one scratch buffer, and two GPU waits per batch instead of
++// two allocations per mesh and several waits per BVH. The vertex and index copies are
++// freed after the build (OptiX does not need them again).
++void OptiXAggregate::buildTriangleBVHs(OptixDeviceContext optixContext,
++                                       const std::vector<S2RTriangleBuild *> &builds,
++                                       cudaStream_t stream) {
++    auto alignUp = [](size_t v, size_t a) { return (v + a - 1) / a * a; };
++    constexpr size_t maxBatchBytes = size_t(1) << 30;  // uncompacted BVHs per batch
++
++    OptixAccelBuildOptions accelOptions = {};
++    accelOptions.buildFlags =
++        (OPTIX_BUILD_FLAG_ALLOW_COMPACTION | OPTIX_BUILD_FLAG_PREFER_FAST_TRACE);
++    accelOptions.motionOptions.numKeys = 1;
++    accelOptions.operation = OPTIX_BUILD_OPERATION_BUILD;
++
++    size_t next = 0;
++    while (next < builds.size()) {
++        // Choose the batch; sizes do not depend on the (still unset) device pointers.
++        std::vector<S2RTriangleBuild *> batch;
++        std::vector<OptixAccelBufferSizes> sizes;
++        std::vector<size_t> outputOffset;
++        size_t outputBytes = 0, tempBytes = 0, uploadBytes = 0;
++        for (; next < builds.size(); ++next) {
++            S2RTriangleBuild *b = builds[next];
++            if (b->inputs.empty())
++                continue;
++            OptixAccelBufferSizes s;
++            OPTIX_CHECK(optixAccelComputeMemoryUsage(optixContext, &accelOptions,
++                                                     b->inputs.data(), b->inputs.size(),
++                                                     &s));
++            if (!batch.empty() && outputBytes + s.outputSizeInBytes > maxBatchBytes)
++                break;
++            batch.push_back(b);
++            sizes.push_back(s);
++            outputOffset.push_back(outputBytes);
++            outputBytes = alignUp(outputBytes + s.outputSizeInBytes,
++                                  OPTIX_ACCEL_BUFFER_BYTE_ALIGNMENT);
++            tempBytes = std::max<size_t>(tempBytes, s.tempSizeInBytes);
++            for (const TriangleMesh *mesh : b->meshes)
++                uploadBytes += alignUp(mesh->nVertices * 3 * sizeof(float), 16) +
++                               alignUp(mesh->nTriangles * 3 * sizeof(int), 16);
++        }
++        if (batch.empty())
++            return;
++
++        // Upload all vertices and indices together.
++        std::unique_ptr<uint8_t[]> host(new uint8_t[uploadBytes]);
++        uint8_t *device;
++        CUDA_CHECK(cudaMalloc(&device, uploadBytes));
++        size_t offset = 0;
++        for (S2RTriangleBuild *b : batch)
++            for (size_t i = 0; i < b->meshes.size(); ++i) {
++                const TriangleMesh *mesh = b->meshes[i];
++                // OptiX takes single-precision vertices only
++                float *p = (float *)(host.get() + offset);
++                for (int v = 0; v < mesh->nVertices; ++v)
++                    for (int c = 0; c < 3; ++c)
++                        p[3 * v + c] = float(mesh->p[v][c]);
++                b->vertexPtrs[i] = CUdeviceptr(device + offset);
++                offset += alignUp(mesh->nVertices * 3 * sizeof(float), 16);
++
++                size_t indexBytes = mesh->nTriangles * 3 * sizeof(int);
++                std::memcpy(host.get() + offset, mesh->vertexIndices, indexBytes);
++                b->inputs[i].triangleArray.indexBuffer = CUdeviceptr(device + offset);
++                offset += alignUp(indexBytes, 16);
++            }
++        CHECK_EQ(offset, uploadBytes);
++        CUDA_CHECK(cudaMemcpy(device, host.get(), uploadBytes, cudaMemcpyHostToDevice));
++
++        // Build. The stream runs the builds in order, so they can share scratch memory.
++        uint8_t *temp, *output;
++        uint64_t *compactedSizePtr;
++        CUDA_CHECK(cudaMalloc(&temp, tempBytes));
++        CUDA_CHECK(cudaMalloc(&output, outputBytes));
++        CUDA_CHECK(cudaMalloc(&compactedSizePtr, batch.size() * sizeof(uint64_t)));
++        for (size_t i = 0; i < batch.size(); ++i) {
++            OptixAccelEmitDesc emitDesc;
++            emitDesc.type = OPTIX_PROPERTY_TYPE_COMPACTED_SIZE;
++            emitDesc.result = CUdeviceptr(compactedSizePtr + i);
++            OPTIX_CHECK(optixAccelBuild(
++                optixContext, stream, &accelOptions, batch[i]->inputs.data(),
++                batch[i]->inputs.size(), CUdeviceptr(temp), sizes[i].tempSizeInBytes,
++                CUdeviceptr(output + outputOffset[i]), sizes[i].outputSizeInBytes,
++                &batch[i]->bvh.traversableHandle, &emitDesc, 1));
++        }
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++
++        // Compact all of them into one buffer, which lives as long as the scene.
++        std::vector<uint64_t> compactedSize(batch.size());
++        CUDA_CHECK(cudaMemcpy(compactedSize.data(), compactedSizePtr,
++                              batch.size() * sizeof(uint64_t), cudaMemcpyDeviceToHost));
++        size_t compactedBytes = 0;
++        for (uint64_t s : compactedSize)
++            compactedBytes =
++                alignUp(compactedBytes + s, OPTIX_ACCEL_BUFFER_BYTE_ALIGNMENT);
++        uint8_t *compacted;
++        CUDA_CHECK(cudaMalloc(&compacted, compactedBytes));
++        size_t compactedOffset = 0;
++        for (size_t i = 0; i < batch.size(); ++i) {
++            OptixTraversableHandle handle = batch[i]->bvh.traversableHandle;
++            OPTIX_CHECK(optixAccelCompact(optixContext, stream, handle,
++                                          CUdeviceptr(compacted + compactedOffset),
++                                          compactedSize[i],
++                                          &batch[i]->bvh.traversableHandle));
++            compactedOffset = alignUp(compactedOffset + compactedSize[i],
++                                      OPTIX_ACCEL_BUFFER_BYTE_ALIGNMENT);
++            gpuBVHBytes += compactedSize[i];
++        }
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++
++        CUDA_CHECK(cudaFree(compactedSizePtr));
++        CUDA_CHECK(cudaFree(output));
++        CUDA_CHECK(cudaFree(temp));
++        CUDA_CHECK(cudaFree(device));
++
++        std::lock_guard<std::mutex> lock(s2rGasMutex);
++        for (S2RTriangleBuild *b : batch)
++            s2rGasHandles[b->bvh.traversableHandle] = true;
++    }
++}
++
++OptiXAggregate::S2RTriangleBuild OptiXAggregate::prepareTriangleBuild(
+     const std::vector<ShapeSceneEntity> &shapes,
+-    const std::map<int, TriQuadMesh> &plyMeshes, OptixDeviceContext optixContext,
++    const std::map<int, TriQuadMesh> &plyMeshes,
+     const OptixProgramGroup &intersectPG, const OptixProgramGroup &shadowPG,
+     const OptixProgramGroup &randomHitPG,
+     const std::map<std::string, FloatTexture> &floatTextures,
+     const std::map<std::string, Material> &namedMaterials,
+     const std::vector<Material> &materials, const std::map<std::string, Medium> &media,
+     const std::map<int, pstd::vector<Light> *> &shapeIndexToAreaLights,
+-    ThreadLocal<Allocator> &threadAllocators,
+-    ThreadLocal<cudaStream_t> &threadCUDAStreams) {
++    ThreadLocal<Allocator> &threadAllocators) {
+     // Count how many of the shapes are triangle meshes
+     std::vector<size_t> meshIndexToShapeIndex;
+     for (size_t i = 0; i < shapes.size(); ++i) {
+@@ -452,10 +589,15 @@ OptiXAggregate::BVH OptiXAggregate::buildBVHForTriangles(
+         meshBounds[meshIndex] = bounds;
+     });
+ 
+-    BVH bvh(nMeshes);
+-    std::vector<OptixBuildInput> optixBuildInputs(nMeshes);
+-    std::vector<CUdeviceptr> pDeviceDevicePtrs(nMeshes);
+-    std::vector<uint32_t> triangleInputFlags(nMeshes);
++    S2RTriangleBuild build;
++    build.bvh = BVH(nMeshes);
++    build.inputs.resize(nMeshes);
++    build.vertexPtrs.resize(nMeshes);
++    build.flags.resize(nMeshes);
++    BVH &bvh = build.bvh;
++    std::vector<OptixBuildInput> &optixBuildInputs = build.inputs;
++    std::vector<CUdeviceptr> &pDeviceDevicePtrs = build.vertexPtrs;
++    std::vector<uint32_t> &triangleInputFlags = build.flags;
+ 
+     std::mutex boundsMutex;
+     ParallelFor(0, nMeshes, [&](int64_t startIndex, int64_t endIndex) {
+@@ -473,39 +615,14 @@ OptiXAggregate::BVH OptiXAggregate::buildBVHForTriangles(
+ 
+             input.triangleArray.vertexFormat = OPTIX_VERTEX_FORMAT_FLOAT3;
+             input.triangleArray.numVertices = mesh->nVertices;
+-#ifdef PBRT_FLOAT_AS_DOUBLE
+-            // Convert the vertex positions to 32-bit floats before giving
+-            // them to OptiX, since it doesn't support double-precision
+-            // geometry.
++            // sim2real: buildTriangleBVHs() uploads the vertices (as floats) and the
++            // indices, and fills in vertexPtrs and indexBuffer.
+             input.triangleArray.vertexStrideInBytes = 3 * sizeof(float);
+-            float *pGPU;
+-            std::vector<float> p32(3 * mesh->nVertices);
+-            for (int i = 0; i < mesh->nVertices; i++) {
+-                p32[3*i] = mesh->p[i].x;
+-                p32[3*i+1] = mesh->p[i].y;
+-                p32[3*i+2] = mesh->p[i].z;
+-            }
+-            CUDA_CHECK(cudaMalloc(&pGPU, mesh->nVertices * 3 * sizeof(float)));
+-            CUDA_CHECK(cudaMemcpy(pGPU, p32.data(), mesh->nVertices * 3 *  sizeof(float),
+-                                  cudaMemcpyHostToDevice));
+-#else
+-            input.triangleArray.vertexStrideInBytes = sizeof(Point3f);
+-            Point3f *pGPU;
+-            CUDA_CHECK(cudaMalloc(&pGPU, mesh->nVertices * sizeof(Point3f)));
+-            CUDA_CHECK(cudaMemcpy(pGPU, mesh->p, mesh->nVertices * sizeof(Point3f),
+-                                  cudaMemcpyHostToDevice));
+-#endif
+-            pDeviceDevicePtrs[meshIndex] = CUdeviceptr(pGPU);
+             input.triangleArray.vertexBuffers = &pDeviceDevicePtrs[meshIndex];
+ 
+             input.triangleArray.indexFormat = OPTIX_INDICES_FORMAT_UNSIGNED_INT3;
+             input.triangleArray.indexStrideInBytes = 3 * sizeof(int);
+             input.triangleArray.numIndexTriplets = mesh->nTriangles;
+-            int *indicesGPU;
+-            CUDA_CHECK(cudaMalloc(&indicesGPU, mesh->nTriangles * 3 * sizeof(int)));
+-            CUDA_CHECK(cudaMemcpy(indicesGPU, mesh->vertexIndices, mesh->nTriangles * 3 * sizeof(int),
+-                                  cudaMemcpyHostToDevice));
+-            input.triangleArray.indexBuffer = CUdeviceptr(indicesGPU);
+ 
+             FloatTexture alphaTexture = getAlphaTexture(shape, floatTextures, alloc);
+             Material material = getMaterial(shape, namedMaterials, materials);
+@@ -556,10 +673,8 @@ OptiXAggregate::BVH OptiXAggregate::buildBVHForTriangles(
+         bvh.bounds = Union(bvh.bounds, localBounds);
+     });
+ 
+-    bvh.traversableHandle =
+-        buildOptixBVH(optixContext, optixBuildInputs, threadCUDAStreams);
+-
+-    return bvh;
++    build.meshes = std::move(meshes);
++    return build;
+ }
+ 
+ STAT_COUNTER("Geometry/Curves", nCurves);
+@@ -1408,20 +1523,63 @@ OptiXAggregate::OptiXAggregate(
+             shape.name != "curve")
+             ErrorExit(&shape.loc, "%s: unknown shape", shape.name);
+ 
++    // sim2real (P-026): the CPU side of every triangle mesh, for the instance definitions
++    // and then the scene's own shapes, before any BVH build. The GPU is idle here, so
++    // filling managed memory from all threads is safe on Windows too, and it is not
++    // migrated back and forth between builds. Displacement runs GPU kernels, so a scene
++    // that uses it stays on one thread.
+     LOG_VERBOSE("Starting to read PLY meshes");
+-    std::map<int, TriQuadMesh> plyMeshes =
+-        PreparePLYMeshes(scene.shapes, textures.floatTextures);
++    std::vector<InternedString> allInstanceNames;
++    for (const auto &def : scene.instanceDefinitions)
++        allInstanceNames.push_back(def.first);
++    const size_t nDefs = allInstanceNames.size();
++    auto shapesFor = [&](size_t i) -> const std::vector<ShapeSceneEntity> & {
++        return i < nDefs ? scene.instanceDefinitions.find(allInstanceNames[i])->second->shapes
++                         : scene.shapes;
++    };
++
++    CUDA_CHECK(cudaDeviceSynchronize());
++#ifdef PBRT_IS_WINDOWS
++    bool haveDisplacement = false;
++    for (size_t i = 0; i <= nDefs; ++i)
++        for (const auto &shape : shapesFor(i))
++            haveDisplacement |= (shape.name == "plymesh" &&
++                                 !shape.parameters.GetTexture("displacement").empty());
++    const bool parallelMeshes = Options->useGPU && !haveDisplacement;
++    if (parallelMeshes)
++        ReenableThreadPool();
++#endif  // PBRT_IS_WINDOWS
++    std::vector<S2RTriangleBuild> triangleBuilds(nDefs + 1);
++    const std::map<int, pstd::vector<Light> *> noAreaLights;
++    ParallelFor(0, nDefs + 1, [&](int64_t i) {
++        const std::vector<ShapeSceneEntity> &shapes = shapesFor(i);
++        std::map<int, TriQuadMesh> plyMeshes =
++            PreparePLYMeshes(shapes, textures.floatTextures);
++        triangleBuilds[i] = prepareTriangleBuild(
++            shapes, plyMeshes, hitPGTriangle, anyhitPGShadowTriangle,
++            hitPGRandomHitTriangle, textures.floatTextures, namedMaterials, materials,
++            media, size_t(i) < nDefs ? noAreaLights : shapeIndexToAreaLights,
++            threadAllocators);
++    });
++#ifdef PBRT_IS_WINDOWS
++    if (parallelMeshes)
++        DisableThreadPool();
++#endif  // PBRT_IS_WINDOWS
+     LOG_VERBOSE("Finished reading PLY meshes");
+ 
++    LOG_VERBOSE("Starting to build %d triangle BVHs", triangleBuilds.size());
++    std::vector<S2RTriangleBuild *> triangleBuildPtrs;
++    for (S2RTriangleBuild &b : triangleBuilds)
++        triangleBuildPtrs.push_back(&b);
++    buildTriangleBVHs(optixContext, triangleBuildPtrs, threadCUDAStreams.Get());
++    LOG_VERBOSE("Finished building triangle BVHs");
++
+     struct GAS {
+         BVH bvh;
+         int sbtOffset;
+     };
+     AsyncJob<GAS> *triJob = RunAsync([&]() {
+-        BVH triangleBVH = buildBVHForTriangles(
+-            scene.shapes, plyMeshes, optixContext, hitPGTriangle, anyhitPGShadowTriangle,
+-            hitPGRandomHitTriangle, textures.floatTextures, namedMaterials, materials,
+-            media, shapeIndexToAreaLights, threadAllocators, threadCUDAStreams);
++        const BVH &triangleBVH = triangleBuilds[nDefs].bvh;
+         int sbtOffset = addHGRecords(triangleBVH);
+         return GAS{triangleBVH, sbtOffset};
+     });
+@@ -1460,9 +1618,6 @@ OptiXAggregate::OptiXAggregate(
+ 
+     LOG_VERBOSE("Starting to create IASes for %d instance definitions",
+                 scene.instanceDefinitions.size());
+-    std::vector<InternedString> allInstanceNames;
+-    for (const auto &def : scene.instanceDefinitions)
+-        allInstanceNames.push_back(def.first);
+ 
+     std::unordered_map<InternedString, Instance, InternedStringHash> instanceMap;
+     std::mutex instanceMapMutex;
+@@ -1478,14 +1633,7 @@ OptiXAggregate::OptiXAggregate(
+ 
+         Instance inst;
+ 
+-        std::map<int, TriQuadMesh> meshes =
+-            PreparePLYMeshes(def.second->shapes, textures.floatTextures);
+-
+-        BVH triangleBVH = buildBVHForTriangles(
+-            def.second->shapes, meshes, optixContext, hitPGTriangle,
+-            anyhitPGShadowTriangle, hitPGRandomHitTriangle, textures.floatTextures,
+-            namedMaterials, materials, media, {}, threadAllocators, threadCUDAStreams);
+-        meshes.clear();
++        const BVH &triangleBVH = triangleBuilds[i].bvh;
+         if (triangleBVH.traversableHandle) {
+             inst.handles[0] = triangleBVH.traversableHandle;
+             inst.sbtOffsets[0] = addHGRecords(triangleBVH);
+diff --git a/src/pbrt/gpu/aggregate.h b/src/pbrt/gpu/aggregate.h
+index 3fdb673..3409b7d 100644
+--- a/src/pbrt/gpu/aggregate.h
++++ b/src/pbrt/gpu/aggregate.h
+@@ -76,9 +76,15 @@ class OptiXAggregate : public WavefrontAggregate {
+         Bounds3f bounds;
+     };
+ 
+-    static BVH buildBVHForTriangles(
++    // sim2real (P-026): triangle BVHs are made in two steps, so that all the CPU work
++    // (which fills managed memory) can run in parallel before the GPU starts, and all the
++    // GPU builds can then go in one batch. prepareTriangleBuild() leaves the device
++    // pointers unset; buildTriangleBVHs() uploads, builds, compacts, and sets
++    // bvh.traversableHandle.
++    struct S2RTriangleBuild;
++    static S2RTriangleBuild prepareTriangleBuild(
+         const std::vector<ShapeSceneEntity> &shapes,
+-        const std::map<int, TriQuadMesh> &plyMeshes, OptixDeviceContext optixContext,
++        const std::map<int, TriQuadMesh> &plyMeshes,
+         const OptixProgramGroup &intersectPG, const OptixProgramGroup &shadowPG,
+         const OptixProgramGroup &randomHitPG,
+         const std::map<std::string, FloatTexture> &floatTextures,
+@@ -86,8 +92,10 @@ class OptiXAggregate : public WavefrontAggregate {
+         const std::vector<Material> &materials,
+         const std::map<std::string, Medium> &media,
+         const std::map<int, pstd::vector<Light> *> &shapeIndexToAreaLights,
+-        ThreadLocal<Allocator> &threadAllocators,
+-        ThreadLocal<cudaStream_t> &threadCUDAStreams);
++        ThreadLocal<Allocator> &threadAllocators);
++    static void buildTriangleBVHs(OptixDeviceContext optixContext,
++                                  const std::vector<S2RTriangleBuild *> &builds,
++                                  cudaStream_t stream);
+ 
+     static BilinearPatchMesh *diceCurveToBLP(const ShapeSceneEntity &shape, int nDiceU,
+                                              int nDiceV, Allocator alloc);
+diff --git a/src/pbrt/gpu/memory.cpp b/src/pbrt/gpu/memory.cpp
+index f786a71..3a3da31 100644
+--- a/src/pbrt/gpu/memory.cpp
++++ b/src/pbrt/gpu/memory.cpp
+@@ -79,4 +79,24 @@ void CUDATrackedMemoryResource::PrefetchToGPU() const {
+ 
+ CUDATrackedMemoryResource CUDATrackedMemoryResource::singleton;
+ 
++void *S2RDeviceMemoryResource::do_allocate(size_t size, size_t alignment) {
++    if (size == 0)
++        return nullptr;
++    void *ptr;
++    CUDA_CHECK(cudaMalloc(&ptr, size));
++    CHECK_EQ(0, intptr_t(ptr) % alignment);
++    CUDA_CHECK(cudaMemset(ptr, 0, size));
++    bytesAllocated += size;
++    return ptr;
++}
++
++void S2RDeviceMemoryResource::do_deallocate(void *p, size_t size, size_t alignment) {
++    if (!p)
++        return;
++    CUDA_CHECK(cudaFree(p));
++    bytesAllocated -= size;
++}
++
++S2RDeviceMemoryResource S2RDeviceMemoryResource::singleton;
++
+ }  // namespace pbrt
+diff --git a/src/pbrt/gpu/memory.h b/src/pbrt/gpu/memory.h
+index a5e24f8..74f1646 100644
+--- a/src/pbrt/gpu/memory.h
++++ b/src/pbrt/gpu/memory.h
+@@ -51,6 +51,25 @@ class CUDATrackedMemoryResource : public CUDAMemoryResource {
+     std::unordered_map<void *, size_t> allocations;
+ };
+ 
++// sim2real (P-026): plain device memory, cleared to zero, for arrays that only kernels
++// read and write (the wavefront queues). The CPU must never touch it. Unlike managed
++// memory it is not migrated. (Windows still counts it in the process's commit charge.)
++class S2RDeviceMemoryResource : public pstd::pmr::memory_resource {
++  public:
++    void *do_allocate(size_t size, size_t alignment);
++    void do_deallocate(void *p, size_t bytes, size_t alignment);
++
++    bool do_is_equal(const memory_resource &other) const noexcept {
++        return this == &other;
++    }
++    size_t BytesAllocated() const { return bytesAllocated; }
++
++    static S2RDeviceMemoryResource singleton;
++
++  private:
++    std::atomic<size_t> bytesAllocated{};
++};
++
+ #endif
+ 
+ }  // namespace pbrt
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index b84f896..29d2f69 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -26,6 +26,7 @@ git remotes have their push URLs disabled.
+ | wavelengths per ray apart from film bands: `PBRT_S2R_LAMBDA_PER_RAY` (1-61, default 61 = unchanged). Rays carry that many stratified wavelengths over 395-1005 nm, the g-buffer film still writes 61 bands, each normalised by its expected hit count (upstream's `SpectralFilm` does the same binning). Build: `build_win_gpu_cu129_nir.cmd <folder> <K>` | `spectral_range.h` (`NFilmBands`, `NSpectrumSamples`) | util/spectrum.h (`NFilmBands` for the 31-band build), film.h (pixel band arrays, `LambdaToBucket`), film.cpp (band loops, normalisation), sim2real/queue_cap.cpp (report) |
+ | sequence mode: one process renders many frames of one scene (`PBRT_S2R_SEQUENCE=<frames file>`: per frame an output EXR, a LookAt and one object definition added as an instance; `PBRT_S2R_STOP_FILE` stops between frames). The scene is parsed and its BVHs built once; per frame the top-level IAS is rebuilt (ms), and the camera, film output, light bounds and light sampler are redone as at start-up. Needs `--render-coord-sys world`. Each frame equals the one-frame render of the same scene with that object instanced, bit for bit: grass frame 8.9 s -> 4.4 s | `sequence.h/.cpp` | scene.cpp (LookAt, Camera, SetOptions), gpu/aggregate.cpp/h (keep base instances, `S2RSetFrameInstance`, IAS buffer out-parameter), film.cpp/h (`GBufferFilm::S2RSetSequenceFrame`), wavefront/integrator.cpp/h (`S2RBeginFrame`, lights kept), wavefront/wavefront.cpp (frame loop), CMakeLists.txt (source list) |
+ | sequence mode: optional uncompressed EXRs, `PBRT_S2R_EXR_COMPRESSION=none` (unset or `zip`: OpenEXR's default ZIP, unchanged), and a cap on OpenEXR's threads, `PBRT_S2R_EXR_THREADS=N` (unset: all cores, unchanged). The `write` log line also gives the film-to-image conversion time | | film.h/.cpp (`S2RWriteOutput`), util/image.h (`s2rUncompressedEXR`), util/image.cpp (`WriteEXR`), wavefront/wavefront.cpp |
++| faster start-up: all triangle meshes are loaded and prepared in parallel before any acceleration-structure build, and the builds go to the GPU in one batch (same build inputs and flags). The wavefront queues are in device memory; `PBRT_S2R_DEVICE_QUEUES=0` keeps them in managed memory | | gpu/aggregate.h/.cpp (`prepareTriangleBuild`, `buildTriangleBVHs`), gpu/memory.h/.cpp (`S2RDeviceMemoryResource`), wavefront/integrator.cpp |
+ 
+ ## Known limits
+ 
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 00cce50..e7eda17 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -293,34 +293,45 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     printf("[s2r] last-depth rays visibility only: %s\n",
+            lastDepthVisibilityOnly ? "on" : "off");
+ 
+-    pixelSampleState = SOA<PixelSampleState>(maxQueueSize, alloc);
++    // sim2real (P-026): the arrays inside the queues go to device memory when only kernels
++    // touch them, instead of managed memory, which took 0.8 s longer to set up on Windows.
++    // PBRT_S2R_DEVICE_QUEUES=0 keeps them managed.
++    pstd::pmr::memory_resource *queueMemory = memoryResource;
++#ifdef PBRT_BUILD_GPU_RENDERER
++    const char *deviceQueues = getenv("PBRT_S2R_DEVICE_QUEUES");
++    if (Options->useGPU && !(deviceQueues && *deviceQueues && atoi(deviceQueues) == 0))
++        queueMemory = &S2RDeviceMemoryResource::singleton;
++#endif  // PBRT_BUILD_GPU_RENDERER
++    Allocator queueAlloc(queueMemory);
++
++    pixelSampleState = SOA<PixelSampleState>(maxQueueSize, queueAlloc);
+ 
+-    rayQueues[0] = alloc.new_object<RayQueue>(maxQueueSize, alloc);
+-    rayQueues[1] = alloc.new_object<RayQueue>(maxQueueSize, alloc);
++    rayQueues[0] = alloc.new_object<RayQueue>(maxQueueSize, queueAlloc);
++    rayQueues[1] = alloc.new_object<RayQueue>(maxQueueSize, queueAlloc);
+ 
+-    shadowRayQueue = alloc.new_object<ShadowRayQueue>(maxQueueSize, alloc);
++    shadowRayQueue = alloc.new_object<ShadowRayQueue>(maxQueueSize, queueAlloc);
+ 
+     if (haveSubsurface) {
+         bssrdfEvalQueue =
+-            alloc.new_object<GetBSSRDFAndProbeRayQueue>(maxQueueSize, alloc);
++            alloc.new_object<GetBSSRDFAndProbeRayQueue>(maxQueueSize, queueAlloc);
+         subsurfaceScatterQueue =
+-            alloc.new_object<SubsurfaceScatterQueue>(maxQueueSize, alloc);
++            alloc.new_object<SubsurfaceScatterQueue>(maxQueueSize, queueAlloc);
+     }
+ 
+     if (infiniteLights->size())
+-        escapedRayQueue = alloc.new_object<EscapedRayQueue>(maxQueueSize, alloc);
+-    hitAreaLightQueue = alloc.new_object<HitAreaLightQueue>(maxQueueSize, alloc);
++        escapedRayQueue = alloc.new_object<EscapedRayQueue>(maxQueueSize, queueAlloc);
++    hitAreaLightQueue = alloc.new_object<HitAreaLightQueue>(maxQueueSize, queueAlloc);
+ 
+     basicEvalMaterialQueue = alloc.new_object<MaterialEvalQueue>(
+-        maxQueueSize, alloc,
++        maxQueueSize, queueAlloc,
+         pstd::MakeConstSpan(&haveBasicEvalMaterial[1], haveBasicEvalMaterial.size() - 1));
+     universalEvalMaterialQueue = alloc.new_object<MaterialEvalQueue>(
+-        maxQueueSize, alloc,
++        maxQueueSize, queueAlloc,
+         pstd::MakeConstSpan(&haveUniversalEvalMaterial[1],
+                             haveUniversalEvalMaterial.size() - 1));
+ 
+     if (haveMedia) {
+-        mediumSampleQueue = alloc.new_object<MediumSampleQueue>(maxQueueSize, alloc);
++        mediumSampleQueue = alloc.new_object<MediumSampleQueue>(maxQueueSize, queueAlloc);
+ 
+         // TODO: in the presence of multiple PhaseFunction implementations,
+         // it could be worthwhile to see which are present in the scene and
+@@ -328,7 +339,7 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+         pstd::array<bool, PhaseFunction::NumTags()> havePhase;
+         havePhase.fill(true);
+         mediumScatterQueue =
+-            alloc.new_object<MediumScatterQueue>(maxQueueSize, alloc, havePhase);
++            alloc.new_object<MediumScatterQueue>(maxQueueSize, queueAlloc, havePhase);
+     }
+ 
+     stats = alloc.new_object<Stats>(maxDepth, alloc);
+@@ -339,7 +350,10 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+             dynamic_cast<CUDATrackedMemoryResource *>(memoryResource);
+         CHECK(mr);
+         size_t endSize = mr->BytesAllocated();
+-        pathIntegratorBytes += endSize - startSize;
++        pathIntegratorBytes += endSize - startSize +
++                               S2RDeviceMemoryResource::singleton.BytesAllocated();
++        LOG_VERBOSE("Finished allocating queues: %d bytes of device memory",
++                    S2RDeviceMemoryResource::singleton.BytesAllocated());
+     }
+ #endif  // PBRT_BUILD_GPU_RENDERER
+ }
+-- 
+2.56.1.windows.2
+

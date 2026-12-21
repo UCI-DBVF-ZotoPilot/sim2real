@@ -1,0 +1,144 @@
+From be55f20a22f531fa23e3960523c82ea10d7ed3fa Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 03:53:37 -0800
+Subject: [PATCH 18/44] sim2real: g-buffer film accumulates only what an output
+ channel reads (P-004)
+
+GBufferFilm::AddSample updated every per-pixel sum for every sample:
+variance estimators, normal, shading normal, uv, dz/dx and dz/dy, the
+albedo RGB (an illuminant lookup and an XYZ integration per sample) and
+the per-band weightSums. BuildImage reads each of them only for its own
+output channel ("bool saveVariance", "saveNormal", "saveNs", "saveDz",
+"saveAlbedo", "saveDepth"), uvSum for none, and weightSums only together
+with LSplat, which the g-buffer film never allocates. Gate each sum on
+its channel's flag (film members, uniform across a launch) and
+weightSums on LSplat; stop accumulating uvSum.
+
+Bit-identical (9 frames, all channels). "Update film" -34%, GPU kernels
+-3.6% per frame (finder F-008).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp | 88 ++++++++++++++++++++++++++++++-----------------
+ 1 file changed, 56 insertions(+), 32 deletions(-)
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index 2960fa4..c774ad5 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -605,47 +605,67 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
+         rgb *= maxComponentValue / m;
+ 
+     Pixel &p = PixelAt(pFilm);  // sim2real: device film
++    // sim2real: accumulate only what an output channel reads (GBufferFilm::BuildImage).
++    // Each sum is gated on the flag of its channel ("bool save..." film parameters), so
++    // the per-sample read-modify-write of the 700-byte Pixel touches fewer fields when
++    // channels are off. uvSum feeds no channel and is no longer accumulated. The flags
++    // are film members, uniform across a launch.
+     if (visibleSurface && *visibleSurface) {
+         p.gBufferWeightSum += weight;
+ 
+         // Update variance estimates.
+-        for (int c = 0; c < 3; ++c)
+-            p.rgbVariance[c].Add(rgb[c]);
++        if (writeVariance || writeRelativeVariance)
++            for (int c = 0; c < 3; ++c)
++                p.rgbVariance[c].Add(rgb[c]);
+ 
+         if (applyInverse) {
+-            p.pSum += weight * outputFromRender.ApplyInverse(visibleSurface->p,
+-                                                             visibleSurface->time);
+-            p.nSum += weight * outputFromRender.ApplyInverse(visibleSurface->n,
+-                                                             visibleSurface->time);
+-            p.nsSum += weight * outputFromRender.ApplyInverse(visibleSurface->ns,
+-                                                              visibleSurface->time);
+-            p.dzdxSum +=
+-                weight *
+-                outputFromRender.ApplyInverse(visibleSurface->dpdx, visibleSurface->time)
+-                    .z;
+-            p.dzdySum +=
+-                weight *
+-                outputFromRender.ApplyInverse(visibleSurface->dpdy, visibleSurface->time)
+-                    .z;
++            if (writePosition)
++                p.pSum += weight * outputFromRender.ApplyInverse(visibleSurface->p,
++                                                                 visibleSurface->time);
++            if (writeNormal)
++                p.nSum += weight * outputFromRender.ApplyInverse(visibleSurface->n,
++                                                                 visibleSurface->time);
++            if (writeNs)
++                p.nsSum += weight * outputFromRender.ApplyInverse(visibleSurface->ns,
++                                                                  visibleSurface->time);
++            if (writeDz) {
++                p.dzdxSum += weight * outputFromRender
++                                          .ApplyInverse(visibleSurface->dpdx,
++                                                        visibleSurface->time)
++                                          .z;
++                p.dzdySum += weight * outputFromRender
++                                          .ApplyInverse(visibleSurface->dpdy,
++                                                        visibleSurface->time)
++                                          .z;
++            }
+         } else {
+-            p.pSum += weight * outputFromRender(visibleSurface->p, visibleSurface->time);
+-            p.nSum += weight * outputFromRender(visibleSurface->n, visibleSurface->time);
+-            p.nsSum +=
+-                weight * outputFromRender(visibleSurface->ns, visibleSurface->time);
+-            p.dzdxSum +=
+-                weight * outputFromRender(visibleSurface->dpdx, visibleSurface->time).z;
+-            p.dzdySum +=
+-                weight * outputFromRender(visibleSurface->dpdy, visibleSurface->time).z;
++            if (writePosition)
++                p.pSum +=
++                    weight * outputFromRender(visibleSurface->p, visibleSurface->time);
++            if (writeNormal)
++                p.nSum +=
++                    weight * outputFromRender(visibleSurface->n, visibleSurface->time);
++            if (writeNs)
++                p.nsSum +=
++                    weight * outputFromRender(visibleSurface->ns, visibleSurface->time);
++            if (writeDz) {
++                p.dzdxSum +=
++                    weight *
++                    outputFromRender(visibleSurface->dpdx, visibleSurface->time).z;
++                p.dzdySum +=
++                    weight *
++                    outputFromRender(visibleSurface->dpdy, visibleSurface->time).z;
++            }
+         }
+-        p.uvSum += weight * visibleSurface->uv;
+ 
+-        SampledSpectrum albedo =
+-            visibleSurface->albedo * colorSpace->illuminant.Sample(lambda);
+-        RGB albedoRGB = albedo.ToRGB(lambda, *colorSpace);
+-        for (int c = 0; c < 3; ++c)
+-            p.rgbAlbedoSum[c] += weight * albedoRGB[c];
++        if (writeAlbedo) {
++            SampledSpectrum albedo =
++                visibleSurface->albedo * colorSpace->illuminant.Sample(lambda);
++            RGB albedoRGB = albedo.ToRGB(lambda, *colorSpace);
++            for (int c = 0; c < 3; ++c)
++                p.rgbAlbedoSum[c] += weight * albedoRGB[c];
++        }
+     }
+-
+     for (int c = 0; c < 3; ++c)
+         p.rgbSum[c] += rgb[c] * weight;
+     p.rgbWeightSum += weight;
+@@ -660,8 +680,12 @@ void GBufferFilm::AddSample(Point2i pFilm, SampledSpectrum L,
+     for (int i = 0; i < NSpectrumSamples; ++i) {
+         int b = LambdaToBucket(lambda[i]);
+         p.L[b] += L[i];
+-        p.weightSums[b] += weight;
+     }
++    // sim2real: weightSums is read only together with LSplat (BuildImage), which the
++    // g-buffer film never allocates.
++    if (p.LSplat)
++        for (int i = 0; i < NSpectrumSamples; ++i)
++            p.weightSums[LambdaToBucket(lambda[i])] += weight;
+     // zhenyi: add material ID;
+     p.materialId = visibleSurface->materialId;
+     p.instanceId = visibleSurface->instanceId;
+-- 
+2.56.1.windows.2
+

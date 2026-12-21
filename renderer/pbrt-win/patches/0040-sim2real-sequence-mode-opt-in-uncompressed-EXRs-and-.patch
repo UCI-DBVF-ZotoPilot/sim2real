@@ -1,0 +1,183 @@
+From e0d6744a93cf20503b82747eb8ebee918dfc6ca3 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:19:21 -0800
+Subject: [PATCH 40/44] sim2real: sequence mode, opt-in uncompressed EXRs and
+ OpenEXR thread cap (P-025)
+
+PBRT_S2R_EXR_COMPRESSION=none writes the sequence's EXRs without ZIP.
+Unset or "zip" keeps the default. PBRT_S2R_EXR_THREADS=N caps OpenEXR's
+threads (unset: all cores). The write log line now also gives the time
+spent converting the film to an image.
+
+All 67 channels are identical between the previous head, this build's
+default and the uncompressed files (9 frames). ZIP was 0.73 s of the
+0.84 s write and about 7.5 core-seconds per frame. With sun-only 64 spp
+a 61-frame job takes 70 to 71 s instead of 92 to 94 s.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp                |  6 +++++-
+ src/pbrt/film.h                  |  2 +-
+ src/pbrt/sim2real/README.md      |  1 +
+ src/pbrt/util/image.cpp          |  3 +++
+ src/pbrt/util/image.h            |  2 ++
+ src/pbrt/wavefront/wavefront.cpp | 33 +++++++++++++++++++++++++++++---
+ 6 files changed, 42 insertions(+), 5 deletions(-)
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index 97cb738..3a2bc5a 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -25,6 +25,7 @@
+ #include <pbrt/util/memory.h>
+ #include <pbrt/util/parallel.h>
+ #include <pbrt/util/print.h>
++#include <pbrt/util/progressreporter.h>
+ #include <pbrt/util/spectrum.h>
+ #include <pbrt/util/stats.h>
+ #include <pbrt/util/transform.h>
+@@ -842,9 +843,12 @@ GBufferFilm::S2ROutputJob GBufferFilm::S2RTakeOutput(ImageMetadata metadata,
+     return job;
+ }
+ 
+-bool GBufferFilm::S2RWriteOutput(const S2ROutputJob &job) {
++bool GBufferFilm::S2RWriteOutput(const S2ROutputJob &job, Float *convertSeconds) {
++    Timer timer;
+     Image image = BuildImage(job.params, static_cast<const Pixel *>(job.hostPixels),
+                              job.splatScale);
++    if (convertSeconds)
++        *convertSeconds = timer.ElapsedSeconds();
+     LOG_VERBOSE("Writing image %s with bounds %s", job.params.filename,
+                 job.params.pixelBounds);
+     return image.Write(job.params.filename, job.metadata);
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 7d2164e..cfc3e4d 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -420,7 +420,7 @@ class GBufferFilm : public FilmBase {
+                                Float splatScale = 1);
+     // Any host thread: builds the image as GetImage() does and writes it. Reads host
+     // memory only. Returns false if the write failed.
+-    static bool S2RWriteOutput(const S2ROutputJob &job);
++    static bool S2RWriteOutput(const S2ROutputJob &job, Float *convertSeconds = nullptr);
+ 
+     std::string ToString() const;
+     // spectralFilm also resets more properties here, need to check whether we need later. --Zhenyi
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index 143f945..b84f896 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -25,6 +25,7 @@ git remotes have their push URLs disabled.
+ | register cap for CUDA kernels as a cache option, `PBRT_CUDA_MAXRREGCOUNT` (default 128 as upstream; the NIR build script sets 255: 46.1 s → 40.2 s per grass frame, kernels spill 61-band spectra to local memory) | | CMakeLists.txt |
+ | wavelengths per ray apart from film bands: `PBRT_S2R_LAMBDA_PER_RAY` (1-61, default 61 = unchanged). Rays carry that many stratified wavelengths over 395-1005 nm, the g-buffer film still writes 61 bands, each normalised by its expected hit count (upstream's `SpectralFilm` does the same binning). Build: `build_win_gpu_cu129_nir.cmd <folder> <K>` | `spectral_range.h` (`NFilmBands`, `NSpectrumSamples`) | util/spectrum.h (`NFilmBands` for the 31-band build), film.h (pixel band arrays, `LambdaToBucket`), film.cpp (band loops, normalisation), sim2real/queue_cap.cpp (report) |
+ | sequence mode: one process renders many frames of one scene (`PBRT_S2R_SEQUENCE=<frames file>`: per frame an output EXR, a LookAt and one object definition added as an instance; `PBRT_S2R_STOP_FILE` stops between frames). The scene is parsed and its BVHs built once; per frame the top-level IAS is rebuilt (ms), and the camera, film output, light bounds and light sampler are redone as at start-up. Needs `--render-coord-sys world`. Each frame equals the one-frame render of the same scene with that object instanced, bit for bit: grass frame 8.9 s -> 4.4 s | `sequence.h/.cpp` | scene.cpp (LookAt, Camera, SetOptions), gpu/aggregate.cpp/h (keep base instances, `S2RSetFrameInstance`, IAS buffer out-parameter), film.cpp/h (`GBufferFilm::S2RSetSequenceFrame`), wavefront/integrator.cpp/h (`S2RBeginFrame`, lights kept), wavefront/wavefront.cpp (frame loop), CMakeLists.txt (source list) |
++| sequence mode: optional uncompressed EXRs, `PBRT_S2R_EXR_COMPRESSION=none` (unset or `zip`: OpenEXR's default ZIP, unchanged), and a cap on OpenEXR's threads, `PBRT_S2R_EXR_THREADS=N` (unset: all cores, unchanged). The `write` log line also gives the film-to-image conversion time | | film.h/.cpp (`S2RWriteOutput`), util/image.h (`s2rUncompressedEXR`), util/image.cpp (`WriteEXR`), wavefront/wavefront.cpp |
+ 
+ ## Known limits
+ 
+diff --git a/src/pbrt/util/image.cpp b/src/pbrt/util/image.cpp
+index 7cb7d67..94a4a15 100644
+--- a/src/pbrt/util/image.cpp
++++ b/src/pbrt/util/image.cpp
+@@ -23,6 +23,7 @@
+ // Work around conflict with "half".
+ #include <ImfChannelList.h>
+ #include <ImfChromaticitiesAttribute.h>
++#include <ImfCompression.h>
+ #include <ImfFloatAttribute.h>
+ #include <ImfFrameBuffer.h>
+ #include <ImfHeader.h>
+@@ -1200,6 +1201,8 @@ bool Image::WriteEXR(const std::string &name, const ImageMetadata &metadata) con
+         Imf::Header header(displayWindow, dataWindow);
+         for (auto iter = fb.begin(); iter != fb.end(); ++iter)
+             header.channels().insert(iter.name(), iter.slice().type);
++        if (metadata.s2rUncompressedEXR)  // sim2real: default stays OpenEXR's ZIP
++            header.compression() = Imf::NO_COMPRESSION;
+ 
+         if (metadata.renderTimeSeconds)
+             header.insert("renderTimeSeconds",
+diff --git a/src/pbrt/util/image.h b/src/pbrt/util/image.h
+index 2009f1c..dd3338e 100644
+--- a/src/pbrt/util/image.h
++++ b/src/pbrt/util/image.h
+@@ -165,6 +165,8 @@ struct ImageMetadata {
+     bool s2rColorSpaceResolved = false;
+     bool s2rWriteChromaticities = false;
+     float s2rChromaticities[8] = {};  // r.x r.y g.x g.y b.x b.y w.x w.y
++    // sim2real: write the EXR without compression (sequence mode, PBRT_S2R_EXR_COMPRESSION).
++    bool s2rUncompressedEXR = false;
+     std::map<std::string, std::string> strings;
+     std::map<std::string, std::vector<std::string>> stringVectors;
+ };
+diff --git a/src/pbrt/wavefront/wavefront.cpp b/src/pbrt/wavefront/wavefront.cpp
+index 3a507e2..149c10a 100644
+--- a/src/pbrt/wavefront/wavefront.cpp
++++ b/src/pbrt/wavefront/wavefront.cpp
+@@ -14,6 +14,8 @@
+ #include <pbrt/util/print.h>
+ #include <pbrt/util/progressreporter.h>  // Timer
+ 
++#include <ImfThreading.h>  // sim2real: PBRT_S2R_EXR_THREADS
++
+ #include <atomic>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -78,6 +80,29 @@ void RenderWavefront(BasicScene &scene) {
+         };
+         Printf("[s2r-seq] output %s\n", async ? "asynchronous" : "synchronous");
+ 
++        // PBRT_S2R_EXR_COMPRESSION=none writes the sequence's EXRs uncompressed: same
++        // values, larger files, but no ZIP work competing with the camera stage for the
++        // CPU. Unset or "zip" keeps OpenEXR's default (ZIP).
++        bool uncompressedEXR = false;
++        if (const char *e = getenv("PBRT_S2R_EXR_COMPRESSION"); e && *e) {
++            std::string mode = e;
++            if (mode == "none")
++                uncompressedEXR = true;
++            else if (mode != "zip")
++                ErrorExit("PBRT_S2R_EXR_COMPRESSION=%s: expected \"zip\" or \"none\".",
++                          mode);
++        }
++        if (uncompressedEXR)
++            Printf("[s2r-seq] EXRs uncompressed (PBRT_S2R_EXR_COMPRESSION=none)\n");
++        // PBRT_S2R_EXR_THREADS=N caps OpenEXR's own threads (InitPBRT uses all cores).
++        if (const char *e = getenv("PBRT_S2R_EXR_THREADS"); e && *e) {
++            int n = atoi(e);
++            if (n < 1)
++                ErrorExit("PBRT_S2R_EXR_THREADS=%s: expected a number >= 1.", e);
++            Imf::setGlobalThreadCount(n);
++            Printf("[s2r-seq] OpenEXR threads %d (PBRT_S2R_EXR_THREADS)\n", n);
++        }
++
+         for (const sim2real::SequenceFrame &frame : frames) {
+             if (sim2real::SequenceStopRequested()) {
+                 joinWriter();
+@@ -100,6 +125,7 @@ void RenderWavefront(BasicScene &scene) {
+             integrator->camera.InitMetadata(&metadata);
+             metadata.renderTimeSeconds = frameSeconds;
+             metadata.samplesPerPixel = integrator->sampler.SamplesPerPixel();
++            metadata.s2rUncompressedEXR = uncompressedEXR;
+             int k = int(&frame - frames.data()) + 1;
+ 
+             if (!async) {
+@@ -132,13 +158,14 @@ void RenderWavefront(BasicScene &scene) {
+                                   frameSeconds, frameTimer, &total, &writeFailed,
+                                   &nWritten]() {
+                 Timer writeTimer;
+-                if (!GBufferFilm::S2RWriteOutput(job)) {
++                Float convertSeconds = 0;
++                if (!GBufferFilm::S2RWriteOutput(job, &convertSeconds)) {
+                     writeFailed = true;
+                     return;
+                 }
+                 nWritten = k;
+-                Printf("[s2r-seq-time] frame %d write %.3f\n", k,
+-                       writeTimer.ElapsedSeconds());
++                Printf("[s2r-seq-time] frame %d write %.3f convert %.3f\n", k,
++                       writeTimer.ElapsedSeconds(), convertSeconds);
+                 Printf("[s2r-seq] frame %d/%d %s object %s render %.3f s frame %.3f s "
+                        "total %.1f s\n",
+                        k, nFrames, outFile, object, frameSeconds,
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,276 @@
+From b365d56166b09a3b640c9d55480525a963d04140 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 05:03:01 -0800
+Subject: [PATCH 29/44] sim2real: pixel state keeps only what the film reads
+ (P-014)
+
+Two parts of the per-pixel sample state were stored and loaded for
+nothing:
+- cameraRayWeight was a 16-float SampledSpectrum, but every pbrt camera
+  returns one Float weight broadcast to all wavelengths. It is now an
+  S2RCameraWeight, stored as one float and broadcast on load (DCHECK on
+  store that the lanes are equal).
+- The visible surface (normals, uv, dpdx/dpdy, albedo spectrum) was
+  written at every camera hit and read back in Update film, while
+  GBufferFilm::AddSample reads only set, p, time and the ids unless the
+  normal, shading-normal, dz or albedo channel is on, and never reads
+  uv. The integrator now keeps a field mask from the film's flags and
+  stores/loads only those fields (all fields for other films).
+
+Finder F-012.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.h                    |  2 ++
+ src/pbrt/wavefront/camera.cpp      |  3 +-
+ src/pbrt/wavefront/film.cpp        |  4 +--
+ src/pbrt/wavefront/integrator.cpp  | 10 +++++-
+ src/pbrt/wavefront/integrator.h    | 58 ++++++++++++++++++++++++++++++
+ src/pbrt/wavefront/surfscatter.cpp |  5 +--
+ src/pbrt/wavefront/workitems.h     | 45 ++++++++++++++++++++++-
+ src/pbrt/wavefront/workitems.soa   |  3 +-
+ 8 files changed, 122 insertions(+), 8 deletions(-)
+
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index a6dbdde..7d2164e 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -363,6 +363,8 @@ class GBufferFilm : public FilmBase {
+     // wavefront integrator skips the per-camera-hit albedo estimate when not.
+     bool WritesAlbedo() const { return writeAlbedo; }
+     bool WritesDz() const { return writeDz; }  // sim2real
++    bool WritesNormal() const { return writeNormal; }  // sim2real
++    bool WritesNs() const { return writeNs; }  // sim2real
+ 
+     PBRT_CPU_GPU
+     RGB GetPixelRGB(Point2i p, Float splatScale = 1) const {
+diff --git a/src/pbrt/wavefront/camera.cpp b/src/pbrt/wavefront/camera.cpp
+index 9f759f5..2955bf8 100644
+--- a/src/pbrt/wavefront/camera.cpp
++++ b/src/pbrt/wavefront/camera.cpp
+@@ -68,7 +68,8 @@ void WavefrontPathIntegrator::GenerateCameraRays(int y0, Transform movingFromCam
+             pixelSampleState.lambda[pixelIndex] = lambda;
+             pixelSampleState.filterWeight[pixelIndex] = cameraSample.filterWeight;
+             if (initializeVisibleSurface)
+-                pixelSampleState.visibleSurface[pixelIndex] = VisibleSurface();
++                S2RStoreVisibleSurface(pixelSampleState.visibleSurface, pixelIndex,
++                                       VisibleSurface(), visibleSurfaceFields);
+ 
+             // Enqueue camera ray for intersection tests
+             if (cameraRay) {
+diff --git a/src/pbrt/wavefront/film.cpp b/src/pbrt/wavefront/film.cpp
+index c96e7f2..5b99629 100644
+--- a/src/pbrt/wavefront/film.cpp
++++ b/src/pbrt/wavefront/film.cpp
+@@ -29,8 +29,8 @@ void WavefrontPathIntegrator::UpdateFilm() {
+             Float filterWeight = pixelSampleState.filterWeight[pixelIndex];
+             if (initializeVisibleSurface) {
+                 // Call _Film::AddSample()_ with _VisibleSurface_ for pixel sample
+-                VisibleSurface visibleSurface =
+-                    pixelSampleState.visibleSurface[pixelIndex];
++                VisibleSurface visibleSurface = S2RLoadVisibleSurface(
++                    pixelSampleState.visibleSurface, pixelIndex, visibleSurfaceFields);
+                 film.AddSample(pPixel, Lw, lambda, &visibleSurface, filterWeight);
+ 
+             } else
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 9d8721a..9e04919 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -211,8 +211,16 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+         needsAlbedo = gbFilm->WritesAlbedo();
+     // sim2real: the visible surface reads dpdx/dpdy only for the dz/dx, dz/dy channels.
+     visibleSurfaceNeedsDpdxy = initializeVisibleSurface;
+-    if (const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>())
++    visibleSurfaceFields = S2RVS_ALL;
++    if (const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>()) {
+         visibleSurfaceNeedsDpdxy = initializeVisibleSurface && gbFilm->WritesDz();
++        // GBufferFilm::AddSample reads set, p, time and the ids, plus these when the
++        // matching channel is written; it never reads uv.
++        visibleSurfaceFields = (gbFilm->WritesNormal() ? S2RVS_N : 0) |
++                               (gbFilm->WritesNs() ? S2RVS_NS : 0) |
++                               (gbFilm->WritesDz() ? S2RVS_DPDXY : 0) |
++                               (gbFilm->WritesAlbedo() ? S2RVS_ALBEDO : 0);
++    }
+     samplesPerPixel = sampler.SamplesPerPixel();
+ 
+     // Warn about unsupported stuff...
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index d9c3157..959a912 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -60,6 +60,63 @@ class WavefrontAggregate {
+ };
+ 
+ // WavefrontPathIntegrator Definition
++// sim2real: which VisibleSurface fields the film reads beyond set, p, time, materialId
++// and instanceId (GBufferFilm::AddSample). The pixel state stores and loads only those,
++// so the depth-0 material kernels and Update film skip the others.
++enum S2RVisibleSurfaceField : int {
++    S2RVS_N = 1, S2RVS_NS = 2, S2RVS_UV = 4, S2RVS_DPDXY = 8, S2RVS_ALBEDO = 16, S2RVS_ALL = 31
++};
++
++PBRT_CPU_GPU inline void S2RStoreVisibleSurface(SOA<VisibleSurface> &soa, int i,
++                                                const VisibleSurface &v, int fields) {
++    if (fields == S2RVS_ALL) {
++        soa[i] = v;
++        return;
++    }
++    soa.set[i] = v.set;
++    soa.p[i] = v.p;
++    soa.time[i] = v.time;
++    soa.materialId[i] = v.materialId;
++    soa.instanceId[i] = v.instanceId;
++    if (fields & S2RVS_N)
++        soa.n[i] = v.n;
++    if (fields & S2RVS_NS)
++        soa.ns[i] = v.ns;
++    if (fields & S2RVS_UV)
++        soa.uv[i] = v.uv;
++    if (fields & S2RVS_DPDXY) {
++        soa.dpdx[i] = v.dpdx;
++        soa.dpdy[i] = v.dpdy;
++    }
++    if (fields & S2RVS_ALBEDO)
++        soa.albedo[i] = v.albedo;
++}
++
++PBRT_CPU_GPU inline VisibleSurface S2RLoadVisibleSurface(const SOA<VisibleSurface> &soa,
++                                                         int i, int fields) {
++    if (fields == S2RVS_ALL)
++        return soa[i];
++    VisibleSurface v;
++    v.set = soa.set[i];
++    v.p = soa.p[i];
++    v.time = soa.time[i];
++    v.materialId = soa.materialId[i];
++    v.instanceId = soa.instanceId[i];
++    if (fields & S2RVS_N)
++        v.n = soa.n[i];
++    if (fields & S2RVS_NS)
++        v.ns = soa.ns[i];
++    if (fields & S2RVS_UV)
++        v.uv = soa.uv[i];
++    if (fields & S2RVS_DPDXY) {
++        v.dpdx = soa.dpdx[i];
++        v.dpdy = soa.dpdy[i];
++    }
++    if (fields & S2RVS_ALBEDO)
++        v.albedo = soa.albedo[i];
++    return v;
++}
++
+ class WavefrontPathIntegrator {
+   public:
+     // WavefrontPathIntegrator Public Methods
+@@ -145,6 +202,7 @@ class WavefrontPathIntegrator {
+     bool initializeVisibleSurface;
+     bool needsAlbedo;  // sim2real: GBufferFilm writes Albedo channels
+     bool visibleSurfaceNeedsDpdxy;  // sim2real: film writes dz channels
++    int visibleSurfaceFields;  // sim2real: S2RVisibleSurfaceField mask the film reads
+     bool haveSubsurface;
+     bool haveMedia;
+     bool lastDepthVisibilityOnly;  // sim2real: see IntersectClosest call
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index 9dec803..a96a5c1 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -215,8 +215,9 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+                 SampledSpectrum albedo = needsAlbedo ? bsdf.rho(isect.wo, ucRho, uRho)
+                                                      : SampledSpectrum(0.f);
+ 
+-                pixelSampleState.visibleSurface[w.pixelIndex] =
+-                    VisibleSurface(isect, albedo, lambda);
++                S2RStoreVisibleSurface(pixelSampleState.visibleSurface, w.pixelIndex,
++                                       VisibleSurface(isect, albedo, lambda),
++                                       visibleSurfaceFields);
+             }
+ 
+             // Sample BSDF and enqueue indirect ray at intersection point
+diff --git a/src/pbrt/wavefront/workitems.h b/src/pbrt/wavefront/workitems.h
+index 4858f2d..35e5505 100644
+--- a/src/pbrt/wavefront/workitems.h
++++ b/src/pbrt/wavefront/workitems.h
+@@ -78,6 +78,49 @@ struct SOA<S2RPathProb> {
+     SOA<SampledSpectrum> full;
+ };
+ 
++// sim2real: S2RCameraWeight. The camera ray weight of a pixel sample. Every pbrt camera
++// returns one Float weight broadcast to all wavelengths (CameraRay::weight is built as
++// SampledSpectrum(Float)), so the pixel state stores one float, broadcast on load.
++struct S2RCameraWeight : public SampledSpectrum {
++    S2RCameraWeight() = default;
++    PBRT_CPU_GPU
++    S2RCameraWeight(const SampledSpectrum &s) : SampledSpectrum(s) {}
++};
++
++template <>
++struct SOA<S2RCameraWeight> {
++    SOA() = default;
++    SOA(int size, Allocator alloc) { v = alloc.allocate_object<Float>(size); }
++    SOA &operator=(const SOA &s) {
++        v = s.v;
++        return *this;
++    }
++
++    PBRT_CPU_GPU
++    S2RCameraWeight operator[](int i) const {
++        return S2RCameraWeight(SampledSpectrum(v[i]));
++    }
++
++    struct GetSetIndirector {
++        PBRT_CPU_GPU
++        operator S2RCameraWeight() const {
++            return (*(const SOA<S2RCameraWeight> *)soa)[index];
++        }
++        PBRT_CPU_GPU
++        void operator=(const S2RCameraWeight &s) {
++            DCHECK(SampledSpectrum(s[0]) == s);
++            soa->v[index] = s[0];
++        }
++        SOA<S2RCameraWeight> *soa;
++        int index;
++    };
++    PBRT_CPU_GPU
++    GetSetIndirector operator[](int i) { return GetSetIndirector{this, i}; }
++
++  private:
++    Float *PBRT_RESTRICT v = nullptr;
++};
++
+ // RaySamples Definition
+ struct RaySamples {
+     // RaySamples Public Members
+@@ -170,7 +213,7 @@ struct PixelSampleState {
+     SampledWavelengths lambda;
+     Float filterWeight;
+     VisibleSurface visibleSurface;
+-    SampledSpectrum cameraRayWeight;
++    S2RCameraWeight cameraRayWeight;
+     RaySamples samples;
+ };
+ 
+diff --git a/src/pbrt/wavefront/workitems.soa b/src/pbrt/wavefront/workitems.soa
+index 377e15b..7c60fb3 100644
+--- a/src/pbrt/wavefront/workitems.soa
++++ b/src/pbrt/wavefront/workitems.soa
+@@ -23,6 +23,7 @@ soa RaySamples;
+ soa SampledSpectrum;
+ soa SampledWavelengths;
+ soa S2RPathProb;
++soa S2RCameraWeight;
+ soa SubsurfaceInteraction;
+ soa TabulatedBSSRDF;
+ soa Vector3f;
+@@ -33,7 +34,7 @@ soa PixelSampleState {
+     Point2i pPixel;
+     SampledWavelengths lambda;
+     SampledSpectrum L;
+-    SampledSpectrum cameraRayWeight;
++    S2RCameraWeight cameraRayWeight;
+     VisibleSurface visibleSurface;
+     RaySamples samples;
+ };
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,158 @@
+From 6b5775c546fe029aaebd9c567370cd1436eb9435 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 06:37:45 -0800
+Subject: [PATCH 33/44] sim2real: inline one-record lookup for measured spectra
+ (P-018)
+
+PiecewiseLinearSpectrum::Sample made NSpectrumSamples (16) out-of-line
+calls to operator(), each with a binary search over the knots; every
+leaf hit evaluates two such spectra (reflectance and transmittance), and
+in the profile the calls are 43 to 51% of the leaf material kernel's
+stalls.
+
+Each spectrum now keeps one 16-byte record per uniform wavelength bin
+(bins as wide as the smallest knot spacing, at most 1024): the interval
+containing the bin's middle and its two values. Sample() uses a record
+only when lo <= lambda < hi, exactly when FindInterval returns that
+interval, and evaluates the same expression on the same numbers; any
+other wavelength takes operator(). On the device the interpolation is
+written as FMA(v0, 1 - t, t * v1) in both places, the fusion the
+compiler chose for Lerp in operator(), so inlining cannot pick the other
+product. Host code still uses Lerp. Scale() scales the records too.
+Finder F-021.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/spectrum.cpp | 29 ++++++++++++++++++++--
+ src/pbrt/util/spectrum.h   | 50 ++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 75 insertions(+), 4 deletions(-)
+
+diff --git a/src/pbrt/util/spectrum.cpp b/src/pbrt/util/spectrum.cpp
+index de4bfb0..12bc5b7 100644
+--- a/src/pbrt/util/spectrum.cpp
++++ b/src/pbrt/util/spectrum.cpp
+@@ -74,7 +74,7 @@ Float PiecewiseLinearSpectrum::operator()(Float lambda) const {
+     int o = FindInterval(lambdas.size(), [&](int i) { return lambdas[i] <= lambda; });
+     DCHECK(lambda >= lambdas[o] && lambda <= lambdas[o + 1]);
+     Float t = (lambda - lambdas[o]) / (lambdas[o + 1] - lambdas[o]);
+-    return Lerp(t, values[o], values[o + 1]);
++    return S2RInterp(t, values[o], values[o + 1]);  // sim2real: see Sample()
+ }
+ 
+ Float PiecewiseLinearSpectrum::MaxValue() const {
+@@ -86,10 +86,35 @@ Float PiecewiseLinearSpectrum::MaxValue() const {
+ PiecewiseLinearSpectrum::PiecewiseLinearSpectrum(pstd::span<const Float> l,
+                                                  pstd::span<const Float> v,
+                                                  Allocator alloc)
+-    : lambdas(l.begin(), l.end(), alloc), values(v.begin(), v.end(), alloc) {
++    : lambdas(l.begin(), l.end(), alloc),
++      values(v.begin(), v.end(), alloc),
++      s2rBins(alloc) {
+     CHECK_EQ(lambdas.size(), values.size());
+     for (size_t i = 0; i < lambdas.size() - 1; ++i)
+         CHECK_LT(lambdas[i], lambdas[i + 1]);
++    // sim2real: lookup records for Sample() (see spectrum.h). When the knots lie on the
++    // bin lattice every bin is inside one interval; otherwise wavelengths past a knot
++    // inside a bin fail the record's range test and take the search.
++    size_t n = lambdas.size();
++    if (n >= 2) {
++        Float minSp = Infinity;
++        for (size_t i = 0; i + 1 < n; ++i)
++            minSp = std::min(minSp, lambdas[i + 1] - lambdas[i]);
++        Float range = lambdas[n - 1] - lambdas[0];
++        Float w = minSp;
++        if (range / w > 1024)
++            w = range / 1024;
++        int nb = std::max(1, (int)std::ceil(range / w));
++        s2rBins.resize(nb);
++        for (int b = 0; b < nb; ++b) {
++            Float mid = std::min(lambdas[0] + (b + 0.5f) * w, lambdas[n - 1]);
++            size_t o = FindInterval(n, [&](int i) { return lambdas[i] <= mid; });
++            s2rBins[b] = S2RBin{lambdas[o], lambdas[o + 1], values[o], values[o + 1]};
++        }
++        s2rL0 = lambdas[0];
++        s2rInvW = 1 / w;
++        s2rMaxB = Float(nb - 1);
++    }
+ }
+ 
+ std::string PiecewiseLinearSpectrum::ToString() const {
+diff --git a/src/pbrt/util/spectrum.h b/src/pbrt/util/spectrum.h
+index ef39232..c99bce3 100644
+--- a/src/pbrt/util/spectrum.h
++++ b/src/pbrt/util/spectrum.h
+@@ -526,16 +526,60 @@ class PiecewiseLinearSpectrum {
+     void Scale(Float s) {
+         for (Float &v : values)
+             v *= s;
++        for (S2RBin &b : s2rBins) {  // sim2real: same multiplication as the values
++            b.vlo *= s;
++            b.vhi *= s;
++        }
+     }
+ 
+     PBRT_CPU_GPU
+     Float MaxValue() const;
+ 
++    // sim2real: one 16-byte record per uniform wavelength bin (bins as wide as the
++    // smallest knot spacing, at most 1024): the knot interval containing the bin's
++    // middle and its two values. Sample() uses a record only when lo <= lambda < hi,
++    // which is exactly when operator()'s FindInterval returns that interval, and then
++    // evaluates the same expression on the same four numbers; any other wavelength
++    // (bin straddling a knot, last knot, out of range) takes operator(). So the result
++    // is identical, without the 16 out-of-line calls and binary searches per lookup.
++    struct S2RBin {
++        Float lo, hi, vlo, vhi;
++    };
++
++    PBRT_CPU_GPU
++    static Float S2RInterp(Float t, Float v0, Float v1) {
++#ifdef PBRT_IS_GPU_CODE
++        // Pinned on the device: the compiler is free to fuse either product of Lerp,
++        // and the inline lookup and operator() must make the same choice.
++        return FMA(v0, 1 - t, t * v1);
++#else
++        return Lerp(t, v0, v1);
++#endif
++    }
++
+     PBRT_CPU_GPU
+     SampledSpectrum Sample(const SampledWavelengths &lambda) const {
+         SampledSpectrum s;
+-        for (int i = 0; i < NSpectrumSamples; ++i)
+-            s[i] = (*this)(lambda[i]);
++        if (s2rBins.empty()) {
++            for (int i = 0; i < NSpectrumSamples; ++i)
++                s[i] = (*this)(lambda[i]);
++            return s;
++        }
++        const S2RBin *bins = s2rBins.data();
++        unsigned int miss = 0;
++        for (int i = 0; i < NSpectrumSamples; ++i) {
++            Float l = lambda[i];
++            Float x = std::min(std::max((l - s2rL0) * s2rInvW, Float(0)), s2rMaxB);
++            const S2RBin r = bins[int(x)];
++            if (l >= r.lo && l < r.hi)
++                s[i] = S2RInterp((l - r.lo) / (r.hi - r.lo), r.vlo, r.vhi);
++            else
++                miss |= 1u << i;
++        }
++        if (miss)
++            for (int i = 0; i < NSpectrumSamples; ++i)
++                if (miss & (1u << i))
++                    s[i] = (*this)(lambda[i]);
+         return s;
+     }
+     PBRT_CPU_GPU
+@@ -554,6 +598,8 @@ class PiecewiseLinearSpectrum {
+   private:
+     // PiecewiseLinearSpectrum Private Members
+     pstd::vector<Float> lambdas, values;
++    pstd::vector<S2RBin> s2rBins;  // sim2real
++    Float s2rL0 = 0, s2rInvW = 0, s2rMaxB = 0;
+ };
+ 
+ class BlackbodySpectrum {
+-- 
+2.56.1.windows.2
+

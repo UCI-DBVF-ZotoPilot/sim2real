@@ -1,0 +1,126 @@
+From 5d14b706184ab9bf8bb101f12557e6be40d9fc19 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 10:10:28 -0800
+Subject: [PATCH 39/44] sim2real: closest hit loads the ray item only when it
+ needs it (P-023)
+
+ProcessClosestIntersection loaded the whole RayWorkItem (ray, lambda,
+beta, r_u, r_l, light context: a few hundred bytes) for every hit
+before EnqueueWorkAfterIntersection. Since P-020 a plain surface hit
+pushes a thin material item (geometry + rayIndex) and reads none of
+it. EnqueueWorkAfterIntersection now takes a getter that is called
+only on the paths that read the ray's path state (medium, no material,
+area light). The thin item's unstored path-state fields are filled
+with zeros instead of copies. Same values.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/optix.cu            |  5 ++---
+ src/pbrt/wavefront/aggregate.cpp |  2 +-
+ src/pbrt/wavefront/intersect.h   | 25 ++++++++++++++++---------
+ 3 files changed, 19 insertions(+), 13 deletions(-)
+
+diff --git a/src/pbrt/gpu/optix.cu b/src/pbrt/gpu/optix.cu
+index 5e5d324..b0b5783 100644
+--- a/src/pbrt/gpu/optix.cu
++++ b/src/pbrt/gpu/optix.cu
+@@ -153,9 +153,8 @@ static __forceinline__ __device__ void ProcessClosestIntersection(
+ 
+     // We only have the ray queue (and it only makes sense to access) for
+     // regular closest hit rays.
+-    RayWorkItem r = (*params.rayQueue)[rayIndex];
+-
+-    EnqueueWorkAfterIntersection(r, rayMedium, optixGetRayTmax(), intr, params.mediumSampleQueue,
++    // sim2real: the ray queue item is loaded only on the paths that need it.
++    EnqueueWorkAfterIntersection([&]() { return (*params.rayQueue)[rayIndex]; }, rayMedium, optixGetRayTmax(), intr, params.mediumSampleQueue,
+                                  params.nextRayQueue, params.hitAreaLightQueue,
+                                  params.basicEvalMaterialQueue,
+                                  params.universalEvalMaterialQueue,
+diff --git a/src/pbrt/wavefront/aggregate.cpp b/src/pbrt/wavefront/aggregate.cpp
+index da6303d..0dbc03b 100644
+--- a/src/pbrt/wavefront/aggregate.cpp
++++ b/src/pbrt/wavefront/aggregate.cpp
+@@ -52,7 +52,7 @@ void CPUAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+         else
+             // FIXME? Second arg r.ray.medium doesn't match OptiX path
+             EnqueueWorkAfterIntersection(
+-                r, r.ray.medium, si->tHit, si->intr, mediumSampleQueue, nextRayQueue,
++                [&]() { return r; }, r.ray.medium, si->tHit, si->intr, mediumSampleQueue, nextRayQueue,
+                 hitAreaLightQueue, basicEvalMaterialQueue, universalEvalMaterialQueue,
+                 index);  // sim2real: thin material items
+     });
+diff --git a/src/pbrt/wavefront/intersect.h b/src/pbrt/wavefront/intersect.h
+index 9873ebe..c8b5f40 100644
+--- a/src/pbrt/wavefront/intersect.h
++++ b/src/pbrt/wavefront/intersect.h
+@@ -45,8 +45,12 @@ inline PBRT_CPU_GPU void RecordShadowRayResult(const ShadowRayWorkItem w,
+     pixelSampleState->L[w.pixelIndex] = Lpixel + Ld;
+ }
+ 
++// sim2real: getRay() returns the ray's RayWorkItem. It is called only on the paths that
++// read the ray's path state (medium, no material, area light); a plain surface hit pushes
++// a thin material item (geometry + rayIndex, P-020) and never loads the ray queue item.
++template <typename GetRay>
+ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+-    RayWorkItem r, Medium rayMedium, float tMax, SurfaceInteraction intr,
++    GetRay getRay, Medium rayMedium, float tMax, SurfaceInteraction intr,
+     MediumSampleQueue *mediumSampleQueue, RayQueue *nextRayQueue,
+     HitAreaLightQueue *hitAreaLightQueue, MaterialEvalQueue *basicEvalMaterialQueue,
+     MaterialEvalQueue *universalEvalMaterialQueue, int rayIndex) {
+@@ -54,6 +58,7 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+         intr.mediumInterface ? *intr.mediumInterface : MediumInterface(rayMedium);
+ 
+     if (rayMedium) {
++        RayWorkItem r = getRay();
+         assert(mediumSampleQueue);
+         PBRT_DBG("Enqueuing into medium sample queue\n");
+         mediumSampleQueue->Push(MediumSampleWorkItem{r.ray,
+@@ -98,6 +103,7 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+     }
+ 
+     if (!material) {
++        RayWorkItem r = getRay();
+         PBRT_DBG("Enqueuing into medium transition queue: pixel index %d \n",
+                  r.pixelIndex);
+         Ray newRay = intr.SpawnRay(r.ray.d);
+@@ -108,6 +114,7 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+     }
+ 
+     if (intr.areaLight) {
++        RayWorkItem r = getRay();
+         PBRT_DBG("Ray hit an area light: adding to hitAreaLightQueue pixel index %d\n",
+                  r.pixelIndex);
+         // TODO: intr.wo == -ray.d?
+@@ -134,7 +141,7 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+                                                intr.dpdu,
+                                                intr.dpdv,
+                                                intr.time,
+-                                               r.depth,
++                                               0,  // depth: not stored (thin item)
+                                                intr.shading.n,
+                                                intr.shading.dpdu,
+                                                intr.shading.dpdv,
+@@ -142,13 +149,13 @@ inline PBRT_CPU_GPU void EnqueueWorkAfterIntersection(
+                                                intr.shading.dndv,
+                                                intr.uv,
+                                                intr.faceIndex,
+-                                               r.lambda,
+-                                               r.pixelIndex,
+-                                               r.anyNonSpecularBounces,
+-                                               intr.wo,
+-                                               r.beta,
+-                                               r.r_u,
+-                                               r.etaScale,
++                                               SampledWavelengths(),  // path state: not stored,
++                                               0,                     // reloaded from
++                                               0,                     // the ray queue
++                                               intr.wo,               // by rayIndex
++                                               SampledSpectrum(0.f),
++                                               SampledSpectrum(0.f),
++                                               0.f,
+                                                mediumInterface,
+                                                rayIndex});
+     };
+-- 
+2.56.1.windows.2
+

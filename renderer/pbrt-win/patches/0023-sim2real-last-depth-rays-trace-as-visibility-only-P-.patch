@@ -1,0 +1,185 @@
+From d4f655f797e4c5aac7cc2cf549b1d3d0ae3f06d4 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:49:08 -0800
+Subject: [PATCH 23/44] sim2real: last-depth rays trace as visibility-only
+ (P-008)
+
+At the last wavefront depth only escaped rays (sky) and emitter hits add
+radiance; for other hits the closest-hit program still built the
+surface interaction, resolved mix materials and pushed a material eval
+item that nobody reads (the loop breaks before the material kernels).
+
+When the scene has no area lights and no media (host flag
+lastDepthVisibilityOnly, printed at startup), the last depth's
+closest-hit launch now traces with TERMINATE_ON_FIRST_HIT |
+DISABLE_CLOSESTHIT: misses still go to the escaped-ray queue, hits do
+nothing. IntersectClosest gets a visibilityOnly argument (the CPU
+aggregate ignores it). Finder F-003 (level 2).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/aggregate.cpp        |  3 ++-
+ src/pbrt/gpu/aggregate.h          |  2 +-
+ src/pbrt/gpu/optix.cu             |  7 ++++++-
+ src/pbrt/gpu/optix.h              |  4 ++++
+ src/pbrt/wavefront/aggregate.cpp  |  2 +-
+ src/pbrt/wavefront/aggregate.h    |  2 +-
+ src/pbrt/wavefront/integrator.cpp | 10 +++++++++-
+ src/pbrt/wavefront/integrator.h   |  6 +++++-
+ 8 files changed, 29 insertions(+), 7 deletions(-)
+
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index dfde962..6711149 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -1715,7 +1715,7 @@ void OptiXAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+                                       MaterialEvalQueue *basicEvalMaterialQueue,
+                                       MaterialEvalQueue *universalEvalMaterialQueue,
+                                       MediumSampleQueue *mediumSampleQueue,
+-                                      RayQueue *nextRayQueue) const {
++                                      RayQueue *nextRayQueue, bool visibilityOnly) const {
+     std::pair<cudaEvent_t, cudaEvent_t> events =
+         GetProfilerEvents("Trace closest hit rays");
+ 
+@@ -1731,6 +1731,7 @@ void OptiXAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+         params.basicEvalMaterialQueue = basicEvalMaterialQueue;
+         params.universalEvalMaterialQueue = universalEvalMaterialQueue;
+         params.mediumSampleQueue = mediumSampleQueue;
++        params.visibilityOnly = visibilityOnly ? 1 : 0;
+ 
+         ParamBufferState &pbs = getParamBuffer(params);
+ 
+diff --git a/src/pbrt/gpu/aggregate.h b/src/pbrt/gpu/aggregate.h
+index 3f24c29..3fdb673 100644
+--- a/src/pbrt/gpu/aggregate.h
++++ b/src/pbrt/gpu/aggregate.h
+@@ -44,7 +44,7 @@ class OptiXAggregate : public WavefrontAggregate {
+                           MaterialEvalQueue *basicEvalMaterialQueue,
+                           MaterialEvalQueue *universalEvalMaterialQueue,
+                           MediumSampleQueue *mediumSampleQueue,
+-                          RayQueue *nextRayQueue) const;
++                          RayQueue *nextRayQueue, bool visibilityOnly) const;
+ 
+     void IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueue,
+                          SOA<PixelSampleState> *pixelSampleState) const;
+diff --git a/src/pbrt/gpu/optix.cu b/src/pbrt/gpu/optix.cu
+index 5a8177b..57fee6d 100644
+--- a/src/pbrt/gpu/optix.cu
++++ b/src/pbrt/gpu/optix.cu
+@@ -114,7 +114,12 @@ extern "C" __global__ void __raygen__findClosest() {
+         ray.d.y, ray.d.z, tMax);
+ 
+     uint32_t missed = 0;
+-    Trace(params.traversable, ray, tMax, OPTIX_RAY_FLAG_NONE, p0, p1, missed);
++    OptixRayFlags flags =
++        params.visibilityOnly
++            ? OptixRayFlags(OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT |
++                            OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT)
++            : OPTIX_RAY_FLAG_NONE;
++    Trace(params.traversable, ray, tMax, flags, p0, p1, missed);
+ 
+     if (missed) {
+         RayWorkItem r = (*params.rayQueue)[rayIndex];
+diff --git a/src/pbrt/gpu/optix.h b/src/pbrt/gpu/optix.h
+index ef76a37..8f8114d 100644
+--- a/src/pbrt/gpu/optix.h
++++ b/src/pbrt/gpu/optix.h
+@@ -58,6 +58,10 @@ struct RayIntersectParameters {
+     HitAreaLightQueue *hitAreaLightQueue;
+     MaterialEvalQueue *basicEvalMaterialQueue, *universalEvalMaterialQueue;
+     MediumSampleQueue *mediumSampleQueue;
++    // sim2real: closest-hit launch where only hit-or-miss matters (see
++    // WavefrontPathIntegrator::lastDepthVisibilityOnly): trace with
++    // TERMINATE_ON_FIRST_HIT | DISABLE_CLOSESTHIT; misses are handled as usual.
++    int visibilityOnly;
+ 
+     // shadow rays
+     ShadowRayQueue *shadowRayQueue;
+diff --git a/src/pbrt/wavefront/aggregate.cpp b/src/pbrt/wavefront/aggregate.cpp
+index b4bbd06..ad22492 100644
+--- a/src/pbrt/wavefront/aggregate.cpp
++++ b/src/pbrt/wavefront/aggregate.cpp
+@@ -37,7 +37,7 @@ void CPUAggregate::IntersectClosest(int maxRays, const RayQueue *rayQueue,
+                                     MaterialEvalQueue *basicEvalMaterialQueue,
+                                     MaterialEvalQueue *universalEvalMaterialQueue,
+                                     MediumSampleQueue *mediumSampleQueue,
+-                                    RayQueue *nextRayQueue) const {
++                                    RayQueue *nextRayQueue, bool /*visibilityOnly*/) const {
+     // _CPUAggregate::IntersectClosest()_ method implementation
+     ParallelFor(0, rayQueue->Size(), [=](int index) {
+         const RayWorkItem r = (*rayQueue)[index];
+diff --git a/src/pbrt/wavefront/aggregate.h b/src/pbrt/wavefront/aggregate.h
+index 8ed1db0..e9bc157 100644
+--- a/src/pbrt/wavefront/aggregate.h
++++ b/src/pbrt/wavefront/aggregate.h
+@@ -38,7 +38,7 @@ class CPUAggregate : public WavefrontAggregate {
+                           MaterialEvalQueue *basicEvalMaterialQueue,
+                           MaterialEvalQueue *universalEvalMaterialQueue,
+                           MediumSampleQueue *mediumSampleQueue,
+-                          RayQueue *nextRayQueue) const;
++                          RayQueue *nextRayQueue, bool visibilityOnly) const;
+ 
+     void IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueue,
+                          SOA<PixelSampleState> *pixelSampleState) const;
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 931a470..4ed7b81 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -131,6 +131,10 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+         allLights.push_back(l);
+     }
+     LOG_VERBOSE("Done creating lights");
++    // sim2real: at the last depth only escaped rays (sky) and emitter hits add
++    // radiance; the material work pushed for other hits is never read. Without
++    // area lights and media (set below) those rays need only hit-or-miss.
++    lastDepthVisibilityOnly = shapeIndexToAreaLights.empty();
+ 
+     LOG_VERBOSE("Starting to create materials");
+     std::map<std::string, pbrt::Material> namedMaterials;
+@@ -261,6 +265,9 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+         printf("[s2r] compact queue state: wavelengths %s, path pdfs %s\n",
+                cps.wavelengths ? "on" : "off", cps.pathProb ? "on" : "off");
+     }
++    lastDepthVisibilityOnly = lastDepthVisibilityOnly && !haveMedia;
++    printf("[s2r] last-depth rays visibility only: %s\n",
++           lastDepthVisibilityOnly ? "on" : "off");
+ 
+     pixelSampleState = SOA<PixelSampleState>(maxQueueSize, alloc);
+ 
+@@ -430,7 +437,8 @@ Float WavefrontPathIntegrator::Render() {
+                     aggregate->IntersectClosest(
+                                                 maxQueueSize, CurrentRayQueue(wavefrontDepth), escapedRayQueue,
+                                                 hitAreaLightQueue, basicEvalMaterialQueue, universalEvalMaterialQueue,
+-                                                mediumSampleQueue, NextRayQueue(wavefrontDepth));
++                                                mediumSampleQueue, NextRayQueue(wavefrontDepth),
++                                                lastDepthVisibilityOnly && wavefrontDepth == maxDepth);
+ 
+                     if (wavefrontDepth > 0) {
+                         // As above, with the indexing...
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index 9851811..ca8f0f2 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -45,7 +45,10 @@ class WavefrontAggregate {
+                                   MaterialEvalQueue *basicMtlQ,
+                                   MaterialEvalQueue *universalMtlQ,
+                                   MediumSampleQueue *mediumSampleQ,
+-                                  RayQueue *nextRayQ) const = 0;
++                                  RayQueue *nextRayQ,
++                                  // sim2real: only hit-or-miss matters (last depth, no
++                                  // area lights, no media); hits push no work.
++                                  bool visibilityOnly) const = 0;
+ 
+     virtual void IntersectShadow(int maxRays, ShadowRayQueue *shadowRayQueue,
+                                  SOA<PixelSampleState> *pixelSampleState) const = 0;
+@@ -143,6 +146,7 @@ class WavefrontPathIntegrator {
+     bool needsAlbedo;  // sim2real: GBufferFilm writes Albedo channels
+     bool haveSubsurface;
+     bool haveMedia;
++    bool lastDepthVisibilityOnly;  // sim2real: see IntersectClosest call
+     pstd::array<bool, Material::NumTags()> haveBasicEvalMaterial;
+     pstd::array<bool, Material::NumTags()> haveUniversalEvalMaterial;
+ 
+-- 
+2.56.1.windows.2
+

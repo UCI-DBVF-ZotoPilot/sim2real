@@ -1,0 +1,71 @@
+From ae6b97b34e920722df4c7b7a3d66017f3c2dfd5d Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 07:28:47 -0800
+Subject: [PATCH 34/44] sim2real: CHECK that every IAS instance points at a GAS
+ (P-007 follow-up)
+
+P-007 builds the root IAS with ALLOW_SINGLE_LEVEL_INSTANCING, which is
+only valid if no instance points at another IAS. buildOptixBVH now
+records every geometry (non-instance) build's handle, and both IAS
+builds (scene load and per-frame sequence rebuild) CHECK each instance's
+handle against that set before the build. Host only, no device change.
+Validator nit on P-007.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/aggregate.cpp | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index 6711149..3cfa9cc 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -104,6 +104,18 @@ static CUdeviceptr CopyToDevice(pstd::span<const T> buffer) {
+ 
+ STAT_MEMORY_COUNTER("Memory/Acceleration structures", gpuBVHBytes);
+ 
++// sim2real: the root IAS is built with OPTIX_TRAVERSABLE_GRAPH_FLAG_ALLOW_SINGLE_LEVEL_INSTANCING
++// (P-007), which is only valid if every IAS instance points straight at a GAS. Every
++// geometry build registers its handle here, and each IAS build checks its instances.
++static std::mutex s2rGasMutex;
++static std::unordered_map<OptixTraversableHandle, bool> s2rGasHandles;
++
++static void S2RCheckInstancesAreGAS(const std::vector<OptixInstance> &instances) {
++    std::lock_guard<std::mutex> lock(s2rGasMutex);
++    for (const OptixInstance &inst : instances)
++        CHECK(s2rGasHandles.find(inst.traversableHandle) != s2rGasHandles.end());
++}
++
+ OptixTraversableHandle OptiXAggregate::buildOptixBVH(
+     OptixDeviceContext optixContext, const std::vector<OptixBuildInput> &buildInputs,
+     ThreadLocal<cudaStream_t> &threadCUDAStreams, void **asBufferOut) {
+@@ -175,6 +187,10 @@ OptixTraversableHandle OptiXAggregate::buildOptixBVH(
+ 
+     CUDA_CHECK(cudaFree(compactedSizePtr));
+ 
++    if (buildInputs[0].type != OPTIX_BUILD_INPUT_TYPE_INSTANCES) {  // sim2real
++        std::lock_guard<std::mutex> lock(s2rGasMutex);
++        s2rGasHandles[traversableHandle] = true;
++    }
+     return traversableHandle;
+ }
+ 
+@@ -1644,6 +1660,7 @@ OptiXAggregate::OptiXAggregate(
+     LOG_VERBOSE("Starting to build top-level IAS");
+     OptixBuildInput buildInput = {};
+     buildInput.type = OPTIX_BUILD_INPUT_TYPE_INSTANCES;
++    S2RCheckInstancesAreGAS(iasInstances);  // sim2real
+     CUdeviceptr instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
+     buildInput.instanceArray.instances = instanceDevicePtr;
+     buildInput.instanceArray.numInstances = iasInstances.size();
+@@ -1908,6 +1925,7 @@ void OptiXAggregate::S2RSetFrameInstance(const std::string &objectName) {
+     CUDA_CHECK(cudaDeviceSynchronize());
+     OptixBuildInput buildInput = {};
+     buildInput.type = OPTIX_BUILD_INPUT_TYPE_INSTANCES;
++    S2RCheckInstancesAreGAS(iasInstances);  // sim2real
+     CUdeviceptr instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
+     buildInput.instanceArray.instances = instanceDevicePtr;
+     buildInput.instanceArray.numInstances = iasInstances.size();
+-- 
+2.56.1.windows.2
+

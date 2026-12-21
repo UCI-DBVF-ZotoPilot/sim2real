@@ -1,0 +1,110 @@
+From 3a0f504b06e55102906ee1e2becc1c5ab9ee8344 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 01:46:35 -0800
+Subject: [PATCH 14/44] sim2real: build with CUDA 13 (API-only fixes)
+
+CUDA 13 changed three things pbrt uses; each fix is guarded by
+CUDART_VERSION / compiler version, so CUDA 12 builds are unchanged.
+
+- nvcc now runs ptxas on -ptx output, which rejects OptiX's unresolved
+  _optix_* intrinsics: pass --skip-ptx-semantics-check to the OptiX PTX
+  compile (OptiX resolves them at module creation).
+- cudaMemAdvise and cudaMemPrefetchAsync take a cudaMemLocation.
+- cudaDeviceProp::clockRate is gone: read cudaDevAttrClockRate (only
+  printed).
+
+CUDA 13's CCCL also needs MSVC's conforming preprocessor; that is a
+build-script flag (/Zc:preprocessor), not a source change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt                    |  6 ++++++
+ src/pbrt/gpu/memory.cpp           |  8 ++++++++
+ src/pbrt/gpu/util.cpp             |  7 ++++++-
+ src/pbrt/wavefront/integrator.cpp | 10 ++++++++++
+ 4 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c799e50..3d92509 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -309,6 +309,12 @@ of CUDA installed, please update your PATH.")
+           add_library ("${lib_name}" OBJECT "${cuda_file}")
+           set_property (TARGET "${lib_name}" PROPERTY CUDA_PTX_COMPILATION ON)
+ 
++          # CUDA 13 nvcc runs ptxas on -ptx output, which rejects OptiX's
++          # unresolved _optix_* intrinsics; OptiX resolves them at module creation.
++          if (CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13.0)
++              target_compile_options ("${lib_name}" PRIVATE --skip-ptx-semantics-check)
++          endif ()
++
+           # disable "extern declaration... is treated as a static definition" warning
+           if (CUDA_VERSION_MAJOR EQUAL 11 AND CUDA_VERSION_MINOR LESS 2)
+               target_compile_options ("${lib_name}" PRIVATE
+diff --git a/src/pbrt/gpu/memory.cpp b/src/pbrt/gpu/memory.cpp
+index 0cec0a9..f786a71 100644
+--- a/src/pbrt/gpu/memory.cpp
++++ b/src/pbrt/gpu/memory.cpp
+@@ -61,8 +61,16 @@ void CUDATrackedMemoryResource::PrefetchToGPU() const {
+     LOG_VERBOSE("Prefetching %d allocations to GPU memory", allocations.size());
+     size_t bytes = 0;
+     for (auto iter : allocations) {
++#if CUDART_VERSION >= 13000
++        cudaMemLocation loc{};
++        loc.type = cudaMemLocationTypeDevice;
++        loc.id = deviceIndex;
++        CUDA_CHECK(cudaMemPrefetchAsync(iter.first, iter.second, loc, 0 /* flags */,
++                                        0 /* stream */));
++#else
+         CUDA_CHECK(
+             cudaMemPrefetchAsync(iter.first, iter.second, deviceIndex, 0 /* stream */));
++#endif
+         bytes += iter.second;
+     }
+     CUDA_CHECK(cudaDeviceSynchronize());
+diff --git a/src/pbrt/gpu/util.cpp b/src/pbrt/gpu/util.cpp
+index aa89707..e2f62a9 100644
+--- a/src/pbrt/gpu/util.cpp
++++ b/src/pbrt/gpu/util.cpp
+@@ -52,7 +52,12 @@ void GPUInit() {
+             "CUDA device %d (%s) with %f MiB, %d SMs running at %f MHz "
+             "with shader model %d.%d",
+             i, deviceProperties.name, deviceProperties.totalGlobalMem / (1024. * 1024.),
+-            deviceProperties.multiProcessorCount, deviceProperties.clockRate / 1000.,
++            deviceProperties.multiProcessorCount,
++#if CUDART_VERSION >= 13000
++            [&] { int khz = 0; cudaDeviceGetAttribute(&khz, cudaDevAttrClockRate, i); return khz / 1000.; }(),
++#else
++            deviceProperties.clockRate / 1000.,
++#endif
+             deviceProperties.major, deviceProperties.minor);
+         LOG_VERBOSE("%s", deviceString);
+         devices += deviceString + "\n";
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index ae9ff8d..6de88a3 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -670,10 +670,20 @@ void WavefrontPathIntegrator::PrefetchGPUAllocations() {
+         // performance. (This makes it possible to use the values of things
+         // like WavefrontPathIntegrator::haveSubsurface to conditionally launch
+         // kernels according to what's in the scene...)
++#if CUDART_VERSION >= 13000
++        cudaMemLocation loc{};
++        loc.type = cudaMemLocationTypeDevice;
++        loc.id = deviceIndex;
++        CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetReadMostly,
++                                 /* ignored argument */ loc));
++        CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetPreferredLocation,
++                                 loc));
++#else
+         CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetReadMostly,
+                                  /* ignored argument */ 0));
+         CUDA_CHECK(cudaMemAdvise(this, sizeof(*this), cudaMemAdviseSetPreferredLocation,
+                                  deviceIndex));
++#endif
+ 
+         // Copy all of the scene data structures over to GPU memory.  This
+         // ensures that there isn't a big performance hitch for the first batch
+-- 
+2.56.1.windows.2
+

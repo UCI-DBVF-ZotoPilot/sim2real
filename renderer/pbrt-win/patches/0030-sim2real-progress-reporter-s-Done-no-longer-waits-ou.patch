@@ -1,0 +1,97 @@
+From ca97d3e116e7eabc436cdfef1bc424dfe4919292 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 06:28:29 -0800
+Subject: [PATCH 30/44] sim2real: progress reporter's Done() no longer waits
+ out the bar thread's sleep (P-015)
+
+ProgressReporter::Done() spun on gpuEventsFinishedOffset, which only the
+progress-bar thread advances, and then joined that thread, which only
+notices exitThread after its current sleep (50 ms, 100 ms after its
+10th update). So every Render() returned up to two sleep intervals
+after the GPU had finished: in sequence mode ~100 ms per frame, visible
+as render times quantized ~110 ms apart.
+
+Done() now synchronizes on the last recorded event itself (events are
+recorded in order on one stream) and wakes the thread through a
+condition variable; the thread's sleep became a timed wait on it. The
+bar updates at the same cadence. Finder F-017.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/progressreporter.cpp | 22 +++++++++++++++++-----
+ src/pbrt/util/progressreporter.h   |  5 +++++
+ 2 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/src/pbrt/util/progressreporter.cpp b/src/pbrt/util/progressreporter.cpp
+index 899ec1e..c306a59 100644
+--- a/src/pbrt/util/progressreporter.cpp
++++ b/src/pbrt/util/progressreporter.cpp
+@@ -98,8 +98,12 @@ void ProgressReporter::printBar() {
+     while (!reallyExit) {
+         if (exitThread)
+             reallyExit = true;
+-        else
+-            std::this_thread::sleep_for(sleepDuration);
++        else {
++            // sim2real: a timed wait that Done() can cut short (was sleep_for, so every
++            // Done() waited up to two sleep intervals, ~100 ms per frame in sequence mode)
++            std::unique_lock<std::mutex> lock(wakeMutex);
++            wakeCv.wait_for(lock, sleepDuration, [this] { return exitThread.load(); });
++        }
+ 
+         // Periodically increase sleepDuration to reduce overhead of
+         // updates.
+@@ -156,9 +160,13 @@ void ProgressReporter::Done() {
+     if (!quiet) {
+ #ifdef PBRT_BUILD_GPU_RENDERER
+         if (gpuEvents.size()) {
+-            while (gpuEventsFinishedOffset < gpuEventsLaunchedOffset) {
+-                cudaError_t err =
+-                    cudaEventSynchronize(gpuEvents[gpuEventsFinishedOffset]);
++            // sim2real: wait for the last recorded event here. The old loop waited on
++            // gpuEventsFinishedOffset, which only the update thread advances, so it
++            // spun until that thread woke from its sleep. Events are recorded in order
++            // on one stream, so the last one completing means all have.
++            size_t nLaunched = gpuEventsLaunchedOffset;
++            if (nLaunched > 0) {
++                cudaError_t err = cudaEventSynchronize(gpuEvents[nLaunched - 1]);
+                 if (err != cudaSuccess)
+                     LOG_FATAL("CUDA error: %s", cudaGetErrorString(err));
+             }
+@@ -172,6 +180,10 @@ void ProgressReporter::Done() {
+         if (exitThread.compare_exchange_strong(fa, true)) {
+             workDone = totalWork;
+             exitThread = true;
++            {
++                std::lock_guard<std::mutex> lock(wakeMutex);
++            }
++            wakeCv.notify_all();
+             if (updateThread.joinable())
+                 updateThread.join();
+             printf("\n");
+diff --git a/src/pbrt/util/progressreporter.h b/src/pbrt/util/progressreporter.h
+index f018f1b..a19f92f 100644
+--- a/src/pbrt/util/progressreporter.h
++++ b/src/pbrt/util/progressreporter.h
+@@ -11,6 +11,8 @@
+ 
+ #include <atomic>
+ #include <chrono>
++#include <condition_variable>
++#include <mutex>
+ #include <cstdint>
+ #include <string>
+ #include <thread>
+@@ -67,6 +69,9 @@ class ProgressReporter {
+     std::atomic<int64_t> workDone;
+     std::atomic<bool> exitThread;
+     std::thread updateThread;
++    // sim2real: lets Done() wake the update thread instead of waiting out its sleep
++    std::mutex wakeMutex;
++    std::condition_variable wakeCv;
+     pstd::optional<float> finishTime;
+ 
+ #ifdef PBRT_BUILD_GPU_RENDERER
+-- 
+2.56.1.windows.2
+

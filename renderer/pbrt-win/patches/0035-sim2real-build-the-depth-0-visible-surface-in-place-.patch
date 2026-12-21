@@ -1,0 +1,87 @@
+From a72c0caa6b99fd3fec91206cfb1c8f1562b6f0fa Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 07:58:47 -0800
+Subject: [PATCH 35/44] sim2real: build the depth-0 visible surface in place
+ (P-019)
+
+At the first hit the material kernels built a SurfaceInteraction on the
+stack and called the out-of-line VisibleSurface constructor (film.cpp),
+then stored only the fields the film writes (P-014). On the device that
+is a call with two large objects in local memory: an ablation measured
+it at ~90 ms/frame of the leaf kernel's depth-0 launch (202 -> 112 ms),
+the reason depth 0 cost 2.4x depth 1.
+
+When the film's field mask is known (not S2RVS_ALL), the kernel now
+sets exactly the masked fields in place, with the constructor's own
+expressions (p = Point3f(pi), FaceForward(n, wo), ...). Two id fields
+that no film channel of this scene writes: instanceId was 0 on this
+path and stays 0; materialId was read from a never-initialized
+SurfaceInteraction::material on this path (fork bug) and is now 0.
+The general path is unchanged for S2RVS_ALL.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/wavefront/surfscatter.cpp | 47 +++++++++++++++++++++++++++++-
+ 1 file changed, 46 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index a96a5c1..32b3287 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -182,7 +182,52 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+                 bsdf.Regularize();
+ 
+             // Initialize _VisibleSurface_ at first intersection if necessary
+-            if (w.depth == 0 && initializeVisibleSurface) {
++            if (w.depth == 0 && initializeVisibleSurface &&
++                visibleSurfaceFields != S2RVS_ALL) {
++                // sim2real: the same VisibleSurface fields, built in place. The general path
++                // below builds a SurfaceInteraction on the stack and calls the out-of-line
++                // VisibleSurface constructor, which costs ~90 ms/frame of local-memory traffic
++                // in the leaf kernel at depth 0 although this film keeps only p and time.
++                // Fields not in visibleSurfaceFields are never stored, so they are not set.
++                // materialId: the constructor read the never-initialized
++                // SurfaceInteraction::material.materialId on this path (pbrt-v4 fork); 0 here.
++                // instanceId: the constructor read isect.instanceId, which is 0 on this path.
++                VisibleSurface vs;
++                vs.set = true;
++                vs.p = Point3f(w.pi);
++                vs.time = w.time;
++                vs.materialId = 0;
++                vs.instanceId = 0;
++                if (visibleSurfaceFields & S2RVS_N)
++                    vs.n = FaceForward(w.n, w.wo);
++                if (visibleSurfaceFields & S2RVS_NS)
++                    vs.ns = FaceForward(ns, w.wo);
++                if (visibleSurfaceFields & S2RVS_UV)
++                    vs.uv = w.uv;
++                if (visibleSurfaceFields & S2RVS_DPDXY) {
++                    vs.dpdx = dpdx;
++                    vs.dpdy = dpdy;
++                }
++                if (visibleSurfaceFields & S2RVS_ALBEDO) {
++                    constexpr int nRhoSamples = 16;
++                    const Float ucRho[nRhoSamples] = {
++                        0.75741637, 0.37870818, 0.7083487, 0.18935409, 0.9149363, 0.35417435,
++                        0.5990858,  0.09467703, 0.8578725, 0.45746812, 0.686759,  0.17708716,
++                        0.9674518,  0.2995429,  0.5083201, 0.047338516};
++                    const Point2f uRho[nRhoSamples] = {
++                        Point2f(0.855985, 0.570367), Point2f(0.381823, 0.851844),
++                        Point2f(0.285328, 0.764262), Point2f(0.733380, 0.114073),
++                        Point2f(0.542663, 0.344465), Point2f(0.127274, 0.414848),
++                        Point2f(0.964700, 0.947162), Point2f(0.594089, 0.643463),
++                        Point2f(0.095109, 0.170369), Point2f(0.825444, 0.263359),
++                        Point2f(0.429467, 0.454469), Point2f(0.244460, 0.816459),
++                        Point2f(0.756135, 0.731258), Point2f(0.516165, 0.152852),
++                        Point2f(0.180888, 0.214174), Point2f(0.898579, 0.503897)};
++                    vs.albedo = needsAlbedo ? bsdf.rho(w.wo, ucRho, uRho) : SampledSpectrum(0.f);
++                }
++                S2RStoreVisibleSurface(pixelSampleState.visibleSurface, w.pixelIndex, vs,
++                                       visibleSurfaceFields);
++            } else if (w.depth == 0 && initializeVisibleSurface) {
+                 SurfaceInteraction isect;
+                 isect.pi = w.pi;
+                 isect.n = w.n;
+-- 
+2.56.1.windows.2
+

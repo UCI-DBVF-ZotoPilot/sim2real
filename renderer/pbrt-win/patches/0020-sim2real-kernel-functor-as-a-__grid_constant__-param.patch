@@ -1,0 +1,60 @@
+From 47d9252bb111514c07a56e8dc755a0475277e296 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:35:17 -0800
+Subject: [PATCH 20/44] sim2real: kernel functor as a __grid_constant__
+ parameter (P-006)
+
+pbrt's GPU kernels take their lambda by value (Kernel(F func, ...)),
+and the lambdas capture the integrator by value. When nvcc does not
+inline a lambda's body (the CoatedDiffuse material-eval kernel: its
+layered BxDF random walk is too large), it calls it out of line with
+the functor's address, so every thread first copies the whole closure
+from the parameter space to its stack (106 stack stores before the
+queue-size check in SASS), whether or not it has work.
+
+Declare the parameter const __grid_constant__ (CUDA 11.7+, sm_70+): its
+address can then be used in place, with no per-thread copy. The call
+goes through a const_cast because the lambdas are `mutable` (they
+capture *this by value); none writes its captures.
+
+Bit-identical (9 frames, all channels). CoatedDiffuse eval -58%, GPU
+kernels -3.9% per frame. Root-cause fix for finder F-007 (which
+proposed marking LayeredBxDF::f/Sample_f __noinline__; on top of P-005
+that left the copy in place and measured +0.2%).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/util.h | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/src/pbrt/gpu/util.h b/src/pbrt/gpu/util.h
+index 72b8cc4..766875b 100644
+--- a/src/pbrt/gpu/util.h
++++ b/src/pbrt/gpu/util.h
+@@ -73,13 +73,21 @@ inline int GetBlockSize(const char *description, F kernel) {
+ }
+ 
+ #ifdef __NVCC__
++// sim2real: the functor is a __grid_constant__ kernel parameter. When nvcc does not
++// inline a large lambda (e.g. the CoatedDiffuse material-eval kernel), it must pass
++// the lambda's address to the call; for an ordinary by-value parameter that means
++// copying the whole closure (pbrt's lambdas capture the integrator by value) to every
++// thread's stack first. A __grid_constant__ parameter can be addressed in place
++// (CUDA 11.7+, sm_70+). The lambdas are `mutable` only because they capture *this by
++// value; none writes its captures, so the const_cast'ed call does not modify the
++// parameter.
+ template <typename F>
+-__global__ void Kernel(F func, int nItems) {
++__global__ void Kernel(const __grid_constant__ F func, int nItems) {
+     int tid = blockIdx.x * blockDim.x + threadIdx.x;
+     if (tid >= nItems)
+         return;
+ 
+-    func(tid);
++    const_cast<F &>(func)(tid);
+ }
+ 
+ // GPU Launch Function Declarations
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,29 @@
+From d892c69d5d683719b9565f6491c4958ee12e60bb Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 10:04:18 -0800
+Subject: [PATCH 38/44] sim2real README: MaterialId/InstanceId channels not
+ meaningful on the GPU path
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/sim2real/README.md | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index eec0961..143f945 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -26,6 +26,10 @@ git remotes have their push URLs disabled.
+ | wavelengths per ray apart from film bands: `PBRT_S2R_LAMBDA_PER_RAY` (1-61, default 61 = unchanged). Rays carry that many stratified wavelengths over 395-1005 nm, the g-buffer film still writes 61 bands, each normalised by its expected hit count (upstream's `SpectralFilm` does the same binning). Build: `build_win_gpu_cu129_nir.cmd <folder> <K>` | `spectral_range.h` (`NFilmBands`, `NSpectrumSamples`) | util/spectrum.h (`NFilmBands` for the 31-band build), film.h (pixel band arrays, `LambdaToBucket`), film.cpp (band loops, normalisation), sim2real/queue_cap.cpp (report) |
+ | sequence mode: one process renders many frames of one scene (`PBRT_S2R_SEQUENCE=<frames file>`: per frame an output EXR, a LookAt and one object definition added as an instance; `PBRT_S2R_STOP_FILE` stops between frames). The scene is parsed and its BVHs built once; per frame the top-level IAS is rebuilt (ms), and the camera, film output, light bounds and light sampler are redone as at start-up. Needs `--render-coord-sys world`. Each frame equals the one-frame render of the same scene with that object instanced, bit for bit: grass frame 8.9 s -> 4.4 s | `sequence.h/.cpp` | scene.cpp (LookAt, Camera, SetOptions), gpu/aggregate.cpp/h (keep base instances, `S2RSetFrameInstance`, IAS buffer out-parameter), film.cpp/h (`GBufferFilm::S2RSetSequenceFrame`), wavefront/integrator.cpp/h (`S2RBeginFrame`, lights kept), wavefront/wavefront.cpp (frame loop), CMakeLists.txt (source list) |
+ 
++## Known limits
++
++- **MaterialId / InstanceId g-buffer channels are not meaningful on the GPU path.** The first-hit visible surface writes them as 0 (speed-next P-019); before that they came from an uninitialized `Material::materialId`. Do not use them for labels; current sim2real scenes do not write them.
++
+ ## Build (Windows)
+ 
+ `sim2real/build_win_gpu_cu129_nir.cmd [folder]` → `build_nir/pbrt.exe` (61 bands), and
+-- 
+2.56.1.windows.2
+

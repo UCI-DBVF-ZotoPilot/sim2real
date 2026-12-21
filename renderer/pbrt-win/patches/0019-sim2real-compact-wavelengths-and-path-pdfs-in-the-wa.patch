@@ -1,0 +1,324 @@
+From 60e5d45fdcc7a24b52225cc98f789b8bb7a465f1 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 03:53:37 -0800
+Subject: [PATCH 19/44] sim2real: compact wavelengths and path pdfs in the
+ wavefront queues (P-005)
+
+Each path's state moves through the SoA queues several times per bounce,
+and the hot kernels are bound by that traffic. Two parts of it are
+redundant:
+
+- SampledWavelengths (16 wavelengths + 16 pdfs, 128 B): RGBFilm and
+  GBufferFilm sample SampleUniform(u) over [Lambda_min, Lambda_max], so
+  the whole struct is a function of lambda[0]. With the compact layout
+  SOA<SampledWavelengths> stores lambda[0] (negated when
+  TerminateSecondary() has run) and rebuilds the rest with
+  SampleUniform's own arithmetic.
+- r_u / r_l (64 B each) in the ray, shadow-ray and material-eval items:
+  outside participating media and subsurface scattering they are only
+  scaled by scalar pdfs, so their 16 lanes are equal. The new
+  S2RPathProb type stores one float and broadcasts it on load.
+
+Both layouts are chosen at integrator set-up (sim2real::CompactPathState):
+compact wavelengths for RGBFilm/GBufferFilm, compact path pdfs when the
+scene has no media and no subsurface; otherwise the full layout as
+before. PBRT_S2R_COMPACT=0 forces the full layout. pbrt prints the
+choice ("[s2r] compact queue state: ...").
+
+Bit-identical (9 frames, all channels). DiffuseTransmission eval -28%,
+Trace closest hit -12%, GPU kernels -14.6%, steady s/frame -15.3%
+(finder F-005; Laine et al. 2013, Cycles X: compact SoA path state).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/soa.h               | 63 ++++++++++++++++++++++++++++
+ src/pbrt/wavefront/integrator.cpp | 17 ++++++++
+ src/pbrt/wavefront/workitems.h    | 68 +++++++++++++++++++++++++++++--
+ src/pbrt/wavefront/workitems.soa  | 10 +++--
+ 4 files changed, 152 insertions(+), 6 deletions(-)
+
+diff --git a/src/pbrt/util/soa.h b/src/pbrt/util/soa.h
+index 9f60e86..ebb548f 100644
+--- a/src/pbrt/util/soa.h
++++ b/src/pbrt/util/soa.h
+@@ -21,6 +21,26 @@
+ 
+ namespace pbrt {
+ 
++namespace sim2real {
++// sim2real: compact path state in the wavefront queues (P-005). Host switches, set by
++// WavefrontPathIntegrator before it allocates its queues and read by the SOA
++// constructors below and in wavefront/workitems.h; each SOA keeps its own copy, so the
++// layout is fixed per allocation and uniform across a kernel launch.
++// - wavelengths: every SampledWavelengths stored comes from
++//   SampleUniform(u, Lambda_min, Lambda_max), so it is a function of lambda[0] (plus
++//   whether TerminateSecondary() has run). True when the film samples that way.
++// - pathProb: the rescaled path pdfs r_u / r_l have 16 equal lanes (they change only by
++//   scalar factors outside participating media). True when the scene has no media.
++struct CompactPathStateFlags {
++    bool wavelengths = false;
++    bool pathProb = false;
++};
++inline CompactPathStateFlags &CompactPathState() {
++    static CompactPathStateFlags flags;
++    return flags;
++}
++}  // namespace sim2real
++
+ struct alignas(16) Float4 {
+     Float v[4];
+ };
+@@ -130,6 +150,13 @@ template <>
+ struct SOA<SampledWavelengths> {
+     SOA() = default;
+     SOA(int size, Allocator alloc) {
++        // sim2real: compact layout, one float per item (see sim2real::CompactPathState)
++        compact = sim2real::CompactPathState().wavelengths;
++        if (compact) {
++            nAlloc = size;
++            lambda0 = alloc.allocate_object<Float>(size);
++            return;
++        }
+         if constexpr ((NSpectrumSamples % 4) == 0) {
+             nAlloc = n4 * size;
+             lambda4 = alloc.allocate_object<Float4>(nAlloc);
+@@ -141,6 +168,8 @@ struct SOA<SampledWavelengths> {
+         }
+     }
+     SOA &operator=(const SOA &s) {
++        compact = s.compact;
++        lambda0 = s.lambda0;
+         nAlloc = s.nAlloc;
+         lambda4 = s.lambda4;
+         pdf4 = s.pdf4;
+@@ -151,6 +180,8 @@ struct SOA<SampledWavelengths> {
+ 
+     PBRT_CPU_GPU
+     SampledWavelengths operator[](int i) const {
++        if (compact)
++            return Expand(lambda0[i]);
+         SampledWavelengths l;
+         if constexpr ((NSpectrumSamples % 4) == 0) {
+             int offset = n4 * i;
+@@ -180,6 +211,13 @@ struct SOA<SampledWavelengths> {
+         }
+         PBRT_CPU_GPU
+         void operator=(const SampledWavelengths &s) {
++            if (soa->compact) {
++                // A terminated secondary is stored as the negated first wavelength
++                // (wavelengths are positive).
++                soa->lambda0[index] = s.SecondaryTerminated() ? -s.lambda[0] : s.lambda[0];
++                DCHECK(Expand(soa->lambda0[index]) == s);
++                return;
++            }
+             if constexpr ((NSpectrumSamples % 4) == 0) {
+                 int offset = n4 * index;
+                 for (int i = 0; i < n4; ++i, ++offset) {
+@@ -210,9 +248,34 @@ struct SOA<SampledWavelengths> {
+     PBRT_CPU_GPU
+     void Store(int i, const SampledWavelengths &wl) { (*this)[i] = wl; }
+ 
++    // sim2real: rebuild what SampledWavelengths::SampleUniform(u) returned for this
++    // lambda[0], with the same arithmetic (then TerminateSecondary()'s if flagged).
++    PBRT_CPU_GPU
++    static SampledWavelengths Expand(Float l0) {
++        bool terminated = l0 < 0;
++        SampledWavelengths l;
++        l.lambda[0] = terminated ? -l0 : l0;
++        Float delta = (Lambda_max - Lambda_min) / NSpectrumSamples;
++        for (int i = 1; i < NSpectrumSamples; ++i) {
++            l.lambda[i] = l.lambda[i - 1] + delta;
++            if (l.lambda[i] > Lambda_max)
++                l.lambda[i] = Lambda_min + (l.lambda[i] - Lambda_max);
++        }
++        for (int i = 0; i < NSpectrumSamples; ++i)
++            l.pdf[i] = 1 / (Lambda_max - Lambda_min);
++        if (terminated) {
++            for (int i = 1; i < NSpectrumSamples; ++i)
++                l.pdf[i] = 0;
++            l.pdf[0] /= NSpectrumSamples;
++        }
++        return l;
++    }
++
+   private:
+     static constexpr int n4 = (NSpectrumSamples + 3) / 4;
+ 
++    bool compact = false;
++    Float *PBRT_RESTRICT lambda0 = nullptr;
+     int nAlloc;
+     Float4 *PBRT_RESTRICT lambda4 = nullptr;
+     Float4 *PBRT_RESTRICT pdf4 = nullptr;
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 9fa4d18..931a470 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -245,6 +245,23 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     sim2real::ReportWavefrontPlan(nPasses, scanlinesPerPass, maxQueueSize,
+                                   NSpectrumSamples);  // sim2real
+ 
++    // sim2real: compact path state in the queues (util/soa.h, wavefront/workitems.h).
++    // Wavelengths: RGBFilm and GBufferFilm sample SampleUniform(u) over
++    // [Lambda_min, Lambda_max], which the compact layout rebuilds from lambda[0];
++    // SpectralFilm samples its own range, so it keeps the full layout. Path pdfs: their
++    // lanes differ only after media (ratio tracking) or subsurface (spectral BSSRDF
++    // pdf). PBRT_S2R_COMPACT=0 keeps the full layout.
++    {
++        const char *e = getenv("PBRT_S2R_COMPACT");
++        bool allow = !(e && *e && atoi(e) == 0);
++        sim2real::CompactPathStateFlags &cps = sim2real::CompactPathState();
++        cps.wavelengths =
++            allow && (film.Is<GBufferFilm>() || film.Is<RGBFilm>());
++        cps.pathProb = allow && !haveMedia && !haveSubsurface;
++        printf("[s2r] compact queue state: wavelengths %s, path pdfs %s\n",
++               cps.wavelengths ? "on" : "off", cps.pathProb ? "on" : "off");
++    }
++
+     pixelSampleState = SOA<PixelSampleState>(maxQueueSize, alloc);
+ 
+     rayQueues[0] = alloc.new_object<RayQueue>(maxQueueSize, alloc);
+diff --git a/src/pbrt/wavefront/workitems.h b/src/pbrt/wavefront/workitems.h
+index a4befe0..4858f2d 100644
+--- a/src/pbrt/wavefront/workitems.h
++++ b/src/pbrt/wavefront/workitems.h
+@@ -19,6 +19,65 @@
+ 
+ namespace pbrt {
+ 
++// sim2real: S2RPathProb (P-005). The rescaled path pdfs r_u / r_l of the ray, shadow-ray
++// and material-eval queues. In kernels it is a SampledSpectrum; in a queue it is stored
++// as one float, broadcast on load, when sim2real::CompactPathState().pathProb is set
++// (no participating media: then all 16 lanes are equal), else as a full spectrum.
++struct S2RPathProb : public SampledSpectrum {
++    S2RPathProb() = default;
++    PBRT_CPU_GPU
++    S2RPathProb(const SampledSpectrum &s) : SampledSpectrum(s) {}
++};
++
++template <>
++struct SOA<S2RPathProb> {
++    SOA() = default;
++    SOA(int size, Allocator alloc) {
++        compact = sim2real::CompactPathState().pathProb;
++        if (compact)
++            v = alloc.allocate_object<Float>(size);
++        else
++            full = SOA<SampledSpectrum>(size, alloc);
++    }
++    SOA &operator=(const SOA &s) {
++        compact = s.compact;
++        v = s.v;
++        full = s.full;
++        return *this;
++    }
++
++    PBRT_CPU_GPU
++    S2RPathProb operator[](int i) const {
++        if (compact)
++            return S2RPathProb(SampledSpectrum(v[i]));
++        return S2RPathProb(full[i]);
++    }
++
++    struct GetSetIndirector {
++        PBRT_CPU_GPU
++        operator S2RPathProb() const {
++            return (*(const SOA<S2RPathProb> *)soa)[index];
++        }
++        PBRT_CPU_GPU
++        void operator=(const S2RPathProb &s) {
++            if (soa->compact) {
++                DCHECK(SampledSpectrum(s[0]) == s);
++                soa->v[index] = s[0];
++            } else
++                soa->full[index] = s;
++        }
++        SOA<S2RPathProb> *soa;
++        int index;
++    };
++    PBRT_CPU_GPU
++    GetSetIndirector operator[](int i) { return GetSetIndirector{this, i}; }
++
++  private:
++    bool compact = false;
++    Float *PBRT_RESTRICT v = nullptr;
++    SOA<SampledSpectrum> full;
++};
++
+ // RaySamples Definition
+ struct RaySamples {
+     // RaySamples Public Members
+@@ -122,7 +181,8 @@ struct RayWorkItem {
+     int depth;
+     SampledWavelengths lambda;
+     int pixelIndex;
+-    SampledSpectrum beta, r_u, r_l;
++    SampledSpectrum beta;
++    S2RPathProb r_u, r_l;  // sim2real: see S2RPathProb
+     LightSampleContext prevIntrCtx;
+     Float etaScale;
+     int specularBounce;
+@@ -167,7 +227,8 @@ struct ShadowRayWorkItem {
+     Ray ray;
+     Float tMax;
+     SampledWavelengths lambda;
+-    SampledSpectrum Ld, r_u, r_l;
++    SampledSpectrum Ld;
++    S2RPathProb r_u, r_l;  // sim2real: see S2RPathProb
+     int pixelIndex;
+ };
+ 
+@@ -319,7 +380,8 @@ struct MaterialEvalWorkItem {
+     int pixelIndex;
+     int anyNonSpecularBounces;
+     Vector3f wo;
+-    SampledSpectrum beta, r_u;
++    SampledSpectrum beta;
++    S2RPathProb r_u;  // sim2real: see S2RPathProb
+     Float etaScale;
+     MediumInterface mediumInterface;
+ };
+diff --git a/src/pbrt/wavefront/workitems.soa b/src/pbrt/wavefront/workitems.soa
+index d4be1a4..377e15b 100644
+--- a/src/pbrt/wavefront/workitems.soa
++++ b/src/pbrt/wavefront/workitems.soa
+@@ -22,6 +22,7 @@ soa Ray;
+ soa RaySamples;
+ soa SampledSpectrum;
+ soa SampledWavelengths;
++soa S2RPathProb;
+ soa SubsurfaceInteraction;
+ soa TabulatedBSSRDF;
+ soa Vector3f;
+@@ -42,7 +43,8 @@ soa RayWorkItem {
+     int depth;
+     int pixelIndex;
+     SampledWavelengths lambda;
+-    SampledSpectrum beta, r_u, r_l;
++    SampledSpectrum beta;
++    S2RPathProb r_u, r_l;
+     LightSampleContext prevIntrCtx;
+     Float etaScale;
+     int specularBounce;
+@@ -78,7 +80,8 @@ soa ShadowRayWorkItem {
+     Ray ray;
+     Float tMax;
+     SampledWavelengths lambda;
+-    SampledSpectrum Ld, r_u, r_l;
++    SampledSpectrum Ld;
++    S2RPathProb r_u, r_l;
+     int pixelIndex;
+ };
+ 
+@@ -156,7 +159,8 @@ soa MediumScatterWorkItem<ConcretePhaseFunction> {
+ soa MaterialEvalWorkItem<ConcreteMaterial> {
+     const ConcreteMaterial *material;
+     SampledWavelengths lambda;
+-    SampledSpectrum beta, r_u;
++    SampledSpectrum beta;
++    S2RPathProb r_u;
+     Point3fi pi;
+     Normal3f n, ns;
+     Vector3f dpdu, dpdv;
+-- 
+2.56.1.windows.2
+

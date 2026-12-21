@@ -1,0 +1,128 @@
+From f79f50f62bd5673da292327506b7cfcdd9cfce9f Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 03:11:35 -0800
+Subject: [PATCH 16/44] sim2real: keep work items out of the live state across
+ optixTrace (P-002)
+
+Everything loaded before optixTrace and used after it is live state that
+OptiX saves to the continuation stack and restores for every ray.
+Upstream's raygens gathered the whole SoA work item before tracing:
+RayWorkItem (~424 B with five 16-wide spectra) for closest-hit rays,
+ShadowRayWorkItem for shadow rays, although only the ray (and tMax) is
+needed for the trace and the rest only after a miss. The closest-hit
+program also stored the hit into the raygen's context, which only the
+transmittance raygen reads.
+
+- __raygen__findClosest: load only the ray; reload the item on a miss.
+- __raygen__shadow: load only ray and tMax; load the item only when the
+  ray is unoccluded (RecordShadowRayResult does nothing when occluded).
+- ProcessClosestIntersection: store the hit into the context only for
+  transmittance (shadowRay) traces.
+
+Same loads and arithmetic, later: bit-identical (9 frames, all
+channels). "Trace closest hit rays" -33%, GPU kernels -13.8%, steady
+s/frame -15.5% (finder F-002, OptiX guide 8.3.3 "Optimizing live state").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/gpu/optix.cu | 50 +++++++++++++++++++++++++++----------------
+ 1 file changed, 32 insertions(+), 18 deletions(-)
+
+diff --git a/src/pbrt/gpu/optix.cu b/src/pbrt/gpu/optix.cu
+index 12927fb..5a8177b 100644
+--- a/src/pbrt/gpu/optix.cu
++++ b/src/pbrt/gpu/optix.cu
+@@ -101,8 +101,10 @@ extern "C" __global__ void __raygen__findClosest() {
+     if (rayIndex >= params.rayQueue->Size())
+         return;
+ 
+-    RayWorkItem r = (*params.rayQueue)[rayIndex];
+-    Ray ray = r.ray;
++    // sim2real: load only the ray before tracing. The whole RayWorkItem
++    // (~340 bytes, five 16-wide spectra) is needed only after a miss; loading
++    // it up front keeps it live across optixTrace, on the raygen stack.
++    Ray ray = params.rayQueue->ray[rayIndex];
+     Float tMax = 1e30f;
+ 
+     ClosestHitContext ctx(ray.medium, false);
+@@ -114,8 +116,10 @@ extern "C" __global__ void __raygen__findClosest() {
+     uint32_t missed = 0;
+     Trace(params.traversable, ray, tMax, OPTIX_RAY_FLAG_NONE, p0, p1, missed);
+ 
+-    if (missed)
++    if (missed) {
++        RayWorkItem r = (*params.rayQueue)[rayIndex];
+         EnqueueWorkAfterMiss(r, params.mediumSampleQueue, params.escapedRayQueue);
++    }
+ }
+ 
+ extern "C" __global__ void __miss__noop() {
+@@ -127,17 +131,20 @@ static __forceinline__ __device__ void ProcessClosestIntersection(
+     int rayIndex = optixGetLaunchIndex().x;
+ 
+     Medium rayMedium = getPayload<ClosestHitContext>()->rayMedium;
+-    if (intr.mediumInterface)
+-        getPayload<ClosestHitContext>()->mediumInterface = *intr.mediumInterface;
+-    else
+-        getPayload<ClosestHitContext>()->mediumInterface = MediumInterface(rayMedium);
+-
+-    getPayload<ClosestHitContext>()->piHit = intr.pi;
+-    getPayload<ClosestHitContext>()->nHit = intr.n;
+-    getPayload<ClosestHitContext>()->material = intr.material;
+-
+-    if (getPayload<ClosestHitContext>()->shadowRay)
++    // sim2real: only the transmittance raygen (__raygen__shadow_Tr) reads the
++    // hit back from the context; __raygen__findClosest never does, so its hits
++    // skip these stores to the raygen stack.
++    if (getPayload<ClosestHitContext>()->shadowRay) {
++        if (intr.mediumInterface)
++            getPayload<ClosestHitContext>()->mediumInterface = *intr.mediumInterface;
++        else
++            getPayload<ClosestHitContext>()->mediumInterface = MediumInterface(rayMedium);
++
++        getPayload<ClosestHitContext>()->piHit = intr.pi;
++        getPayload<ClosestHitContext>()->nHit = intr.n;
++        getPayload<ClosestHitContext>()->material = intr.material;
+         return;
++    }
+ 
+     // We only have the ray queue (and it only makes sense to access) for
+     // regular closest hit rays.
+@@ -250,22 +257,29 @@ extern "C" __global__ void __raygen__shadow() {
+     if (index >= params.shadowRayQueue->Size())
+         return;
+ 
+-    ShadowRayWorkItem sr = (*params.shadowRayQueue)[index];
++    // sim2real: load only the ray and tMax before tracing; the rest of the
++    // work item (Ld, r_u, r_l, lambda: 16-wide spectra) is needed only for an
++    // unoccluded ray, so it is loaded after the trace instead of being kept
++    // live across optixTrace. RecordShadowRayResult does nothing when occluded.
++    Ray ray = params.shadowRayQueue->ray[index];
++    Float tMax = params.shadowRayQueue->tMax[index];
+     PBRT_DBG("Tracing shadow ray index %d o %f %f %f d %f %f %f\n",
+-             index, sr.ray.o.x, sr.ray.o.y, sr.ray.o.z,
+-             sr.ray.d.x, sr.ray.d.y, sr.ray.d.z);
++             index, ray.o.x, ray.o.y, ray.o.z, ray.d.x, ray.d.y, ray.d.z);
+ 
+     uint32_t missed = 0;
+     // sim2real: a shadow ray only needs to know whether anything lies before
+     // tMax, so stop traversal at the first accepted hit instead of searching
+     // for the closest one. The shadow hit groups have no closest-hit program;
+     // alpha-tested geometry still runs its any-hit program first.
+-    Trace(params.traversable, sr.ray, sr.tMax,
++    Trace(params.traversable, ray, tMax,
+           OptixRayFlags(OPTIX_RAY_FLAG_TERMINATE_ON_FIRST_HIT |
+                         OPTIX_RAY_FLAG_DISABLE_CLOSESTHIT),
+           missed);
+ 
+-    RecordShadowRayResult(sr, &params.pixelSampleState, !missed);
++    if (missed) {
++        ShadowRayWorkItem sr = (*params.shadowRayQueue)[index];
++        RecordShadowRayResult(sr, &params.pixelSampleState, false);
++    }
+ }
+ 
+ extern "C" __global__ void __miss__shadow() {
+-- 
+2.56.1.windows.2
+

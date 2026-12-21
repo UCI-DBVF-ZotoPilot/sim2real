@@ -64,6 +64,17 @@ machine; re-check after any driver, toolkit or OS update.
   build; the previous exe is `build_nir_k16_p0011\pbrt.exe`, listed second in `config/sim2real.local.json`.
   Tested on its own and not shipped: CUDA 13.5 + OptiX 9.1 (bit-different beyond rounding, ~2.6% faster,
   within noise) and OptiX 9.1 on CUDA 12.9 (bit-identical, same speed).
+- **2026-12-21: patches 0014-0044 (speed series P-001..P-027), tree `994e2fa`, same toolchain (CUDA 12.9 +
+  OptiX 8.0, VS 14.44, sm_120, rr 255).** Built Release with `PBRT_S2R_LAMBDA_PER_RAY=16` (`build_nir_k16`) and
+  `=8` (`build_nir_k8`, opt-in). Checks on the RTX 5090, driver 621.47: 9-frame sequence, all channels,
+  bit-identical to the reviewed lander builds (`nx_P027_k16`, and `nx_P025_k8` for K8); 61-wavelength oracle
+  (`build_nir_s2r`, ref61, 3-frame e2e through the merged MATLAB code) DN RMS 0.4141, mean +0.0001, the same
+  at 1 and 4 samples in flight; renderer check CLOSE 0.0372%. pbrt alone: 1.19 s/frame (K16, 4 in flight,
+  128 spp) against 3.3 s for 0013. VRAM peak 13.9 GiB (K16) / 12.3 GiB (K8) at 4 in flight. The previous exe
+  is `build_nir_k16_p0013\pbrt.exe`, listed second in `config/sim2real.local.json`. Opt-ins (environment):
+  `PBRT_S2R_SAMPLES_IN_FLIGHT`, `PBRT_S2R_NEE_SKIP_UNIFORM_SKY=1` (sun-only light sampling),
+  `PBRT_S2R_EXR_COMPRESSION=none`; the production sweep entry point sets them (tracking_tests
+  `time_of_day/run_sweep_session.ps1`). Patch 0014 carries guarded CUDA 13 API fixes; CUDA 13.5 stays deferred.
 
 **Open risk and decision:** OptiX 8.0 on Blackwell is undocumented but field-proven for our feature
 set. Moving to OptiX 9.x would make every pair documented, but needs pbrt-side changes

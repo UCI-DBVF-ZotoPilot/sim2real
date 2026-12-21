@@ -1,0 +1,81 @@
+From 6e8036dede284aad8830c84406f0b7c00ac93fa6 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:49:08 -0800
+Subject: [PATCH 24/44] sim2real: opt-in light sampling without the uniform sky
+ (P-009)
+
+PBRT_S2R_NEE_SKIP_UNIFORM_SKY=1 leaves UniformInfiniteLight out of the
+lights BVHLightSampler picks. With allowIncompletePDF = true (path,
+volpath, wavefront) the uniform sky never returns a light sample and its
+PDF_Li is 0, so its radiance always arrives through BSDF-sampled escaped
+rays, and picking it for light sampling wastes that sample: half of all
+direct-light samples in a sun + sky scene. Without it the sun is picked
+every time: same expected image, about half the noise variance.
+
+Off by default (today's sampler, bit-identical). The flag is ignored when
+the sky is the only light. Finder F-014; Samyak asked for both modes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/lightsamplers.cpp | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/src/pbrt/lightsamplers.cpp b/src/pbrt/lightsamplers.cpp
+index af6fbd9..bf2bc6a 100644
+--- a/src/pbrt/lightsamplers.cpp
++++ b/src/pbrt/lightsamplers.cpp
+@@ -16,6 +16,9 @@
+ #include <pbrt/util/sampling.h>
+ #include <pbrt/util/spectrum.h>
+ 
++#include <cstdio>
++#include <cstdlib>
++
+ #include <atomic>
+ #include <cstdint>
+ #include <numeric>
+@@ -111,11 +114,31 @@ BVHLightSampler::BVHLightSampler(pstd::span<const Light> lights, Allocator alloc
+       infiniteLights(alloc),
+       nodes(alloc),
+       lightToBitTrail(alloc) {
++    // sim2real: PBRT_S2R_NEE_SKIP_UNIFORM_SKY=1 leaves uniform infinite lights out of
++    // the lights this sampler picks. With allowIncompletePDF = true (the path, volpath
++    // and wavefront integrators) UniformInfiniteLight::SampleLi returns no sample and
++    // its PDF_Li is 0, so its contribution always comes from BSDF-sampled escaped rays;
++    // picking it for light sampling only wastes that sample. Leaving it out gives the
++    // other lights its share: same expected image, less noise (a different noise
++    // pattern, so it is opt-in). Never used when it would leave no light to pick, and
++    // only meaningful with allowIncompletePDF = true.
++    bool skipUniformSky = false;
++    if (const char *e = getenv("PBRT_S2R_NEE_SKIP_UNIFORM_SKY"); e && atoi(e) != 0) {
++        for (const Light &l : lights)
++            if (l && !l.Is<UniformInfiniteLight>())
++                skipUniformSky = true;
++    }
++    int nSkipped = 0;
++
+     // Initialize _infiniteLights_ array and light BVH
+     std::vector<std::pair<int, LightBounds>> bvhLights;
+     for (size_t i = 0; i < lights.size(); ++i) {
+         // Store $i$th light in either _infiniteLights_ or _bvhLights_
+         Light light = lights[i];
++        if (skipUniformSky && light.Is<UniformInfiniteLight>()) {
++            ++nSkipped;
++            continue;
++        }
+         pstd::optional<LightBounds> lightBounds = light.Bounds();
+         if (!lightBounds)
+             infiniteLights.push_back(light);
+@@ -126,6 +149,9 @@ BVHLightSampler::BVHLightSampler(pstd::span<const Light> lights, Allocator alloc
+     }
+     if (!bvhLights.empty())
+         buildBVH(bvhLights, 0, bvhLights.size(), 0, 0);
++    if (skipUniformSky)
++        printf("[s2r] light sampler: %d uniform sky light(s) left out of light sampling "
++               "(PBRT_S2R_NEE_SKIP_UNIFORM_SKY)\n", nSkipped);
+     lightBVHBytes += nodes.size() * sizeof(LightBVHNode) +
+                      lightToBitTrail.capacity() * sizeof(uint32_t) +
+                      lights.size() * sizeof(Light) +
+-- 
+2.56.1.windows.2
+

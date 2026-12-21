@@ -1,0 +1,30 @@
+From 14dd3bb6b392e89f42758128c07398e17b598ee5 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:23:39 -0800
+Subject: [PATCH 42/44] sim2real README: conditions for using the faster
+ start-up (P-026)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/sim2real/README.md | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index 29d2f69..17bda18 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -32,6 +32,11 @@ git remotes have their push URLs disabled.
+ 
+ - **MaterialId / InstanceId g-buffer channels are not meaningful on the GPU path.** The first-hit visible surface writes them as 0 (speed-next P-019); before that they came from an uninitialized `Material::materialId`. Do not use them for labels; current sim2real scenes do not write them.
+ 
++- **Faster start-up (speed-next P-026), before use:** with several renders at once it needs sim2real's launch-gate
++  commit 8e515da, because video memory now fills about 1.5 s after pbrt starts. Builds with 8 wavelengths per ray or
++  CUDA 13 have not been checked bit for bit with this change. The first run of a new exe compiles the OptiX module
++  (about 14 s to the first frame, once), so render one warm-up frame after installing it.
++
+ ## Build (Windows)
+ 
+ `sim2real/build_win_gpu_cu129_nir.cmd [folder]` → `build_nir/pbrt.exe` (61 bands), and
+-- 
+2.56.1.windows.2
+

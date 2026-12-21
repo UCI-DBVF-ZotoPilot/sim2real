@@ -1,0 +1,42 @@
+From 5b1041b55e6eb7829dfdebb834889b943f794c07 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:58:03 -0800
+Subject: [PATCH 27/44] sim2real: pstd::optional default constructor does not
+ zero-fill (P-012)
+
+With `optional() = default;`, `return {};` value-initializes the
+optional, which zero-fills the whole storage of T before setting
+`set = false`. Where the result goes through memory (out-of-line
+functions returning through a hidden pointer) those stores run: the hot
+case is UniformInfiniteLight::SampleLi with allowIncompletePDF, which
+zero-fills an optional<LightLiSample> (16-float spectrum + Interaction)
+for every direct-light sample that picks the sky. A user-provided empty
+constructor keeps only the member initializer `set = false`. The
+storage of an unset optional is never read (the copy and move
+constructors check has_value()). Finder F-013.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/pstd.h | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/util/pstd.h b/src/pbrt/util/pstd.h
+index 2d6065f..a9444a2 100644
+--- a/src/pbrt/util/pstd.h
++++ b/src/pbrt/util/pstd.h
+@@ -161,7 +161,11 @@ class optional {
+   public:
+     using value_type = T;
+ 
+-    optional() = default;
++    // sim2real: user-provided (was = default), so that `return {};` only sets
++    // `set = false` instead of value-initializing, i.e. zero-filling, the whole storage
++    // of T first. The storage of an unset optional is never read.
++    PBRT_CPU_GPU
++    optional() {}
+     PBRT_CPU_GPU
+     optional(const T &v) : set(true) { new (ptr()) T(v); }
+     PBRT_CPU_GPU
+-- 
+2.56.1.windows.2
+

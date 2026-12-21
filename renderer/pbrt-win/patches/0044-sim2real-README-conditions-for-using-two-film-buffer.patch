@@ -1,0 +1,29 @@
+From 024387b042b5dbcabd5a4a3e70965ec862f80aa2 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 04:37:04 -0800
+Subject: [PATCH 44/44] sim2real README: conditions for using two film buffers
+ (P-027)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/sim2real/README.md | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index fceed68..12d968e 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -37,6 +37,10 @@ git remotes have their push URLs disabled.
+   commit 8e515da, because video memory now fills about 1.5 s after pbrt starts. Builds with 8 wavelengths per ray or
+   CUDA 13 have not been checked bit for bit with this change. The first run of a new exe compiles the OptiX module
+   (about 14 s to the first frame, once), so render one warm-up frame after installing it.
++- **Two film buffers (speed-next P-027), before use:** sim2real's launch gate stores the measured video-memory peak by
++  exe path. When replacing an exe in place, delete that path's files in `work/gpu_ledger/measured`, or install to a new
++  folder. Make the first run a job with several frames (it is the warm-up too): a one-frame sequence has no second
++  buffer and measures about 0.75 GiB too low. Builds with 8 wavelengths per ray or CUDA 13 need their own bit checks.
+ 
+ ## Build (Windows)
+ 
+-- 
+2.56.1.windows.2
+

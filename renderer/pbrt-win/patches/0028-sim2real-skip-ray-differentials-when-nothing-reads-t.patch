@@ -1,0 +1,127 @@
+From f53cee5771825178021f94cab97f79ca212eebeb Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 04:59:18 -0800
+Subject: [PATCH 28/44] sim2real: skip ray differentials when nothing reads
+ them (P-013)
+
+Every material evaluation computed the screen-space differentials of
+position and (u,v) (two inverse transforms, Approximate_dp_dxy with four
+out-of-line AnimatedTransform calls, a 2x2 least-squares solve). They
+are read only by bump mapping, normal mapping, filtered texture lookups
+of non-constant textures, and the visible surface's dz channels.
+
+For materials whose CanEvaluateTextures() lists every texture they
+evaluate (diffuse, diffuse transmission, coated diffuse/conductor,
+conductor, dielectric, thin dielectric) the block now runs only if the
+material has a normal map or displacement, or a non-constant texture,
+or at depth 0 when the film writes dz. Other materials keep it always.
+Finder F-015 (with a per-material condition in place of the probe's
+evaluator-type test, which would have skipped filtered image textures).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.h                    |  1 +
+ src/pbrt/wavefront/integrator.cpp  |  4 +++
+ src/pbrt/wavefront/integrator.h    |  1 +
+ src/pbrt/wavefront/surfscatter.cpp | 39 +++++++++++++++++++++++++++++-
+ 4 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index bacbd1e..a6dbdde 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -362,6 +362,7 @@ class GBufferFilm : public FilmBase {
+     // sim2real: whether the Albedo channels are written ("bool saveAlbedo"). The
+     // wavefront integrator skips the per-camera-hit albedo estimate when not.
+     bool WritesAlbedo() const { return writeAlbedo; }
++    bool WritesDz() const { return writeDz; }  // sim2real
+ 
+     PBRT_CPU_GPU
+     RGB GetPixelRGB(Point2i p, Float splatScale = 1) const {
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 96f43d3..9d8721a 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -209,6 +209,10 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     needsAlbedo = true;
+     if (const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>())
+         needsAlbedo = gbFilm->WritesAlbedo();
++    // sim2real: the visible surface reads dpdx/dpdy only for the dz/dx, dz/dy channels.
++    visibleSurfaceNeedsDpdxy = initializeVisibleSurface;
++    if (const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>())
++        visibleSurfaceNeedsDpdxy = initializeVisibleSurface && gbFilm->WritesDz();
+     samplesPerPixel = sampler.SamplesPerPixel();
+ 
+     // Warn about unsupported stuff...
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index ca8f0f2..d9c3157 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -144,6 +144,7 @@ class WavefrontPathIntegrator {
+     // WavefrontPathIntegrator Member Variables
+     bool initializeVisibleSurface;
+     bool needsAlbedo;  // sim2real: GBufferFilm writes Albedo channels
++    bool visibleSurfaceNeedsDpdxy;  // sim2real: film writes dz channels
+     bool haveSubsurface;
+     bool haveMedia;
+     bool lastDepthVisibilityOnly;  // sim2real: see IntersectClosest call
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index 92a5dcd..9dec803 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -54,6 +54,42 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(int wavefrontDepth,
+             universalEvalMaterialQueue, movingFromCamera, wavefrontDepth);
+ }
+ 
++// sim2real: the screen-space differentials of position and (u,v) are read only by bump
++// mapping, normal mapping, filtered (non-constant) texture lookups, and the visible
++// surface's dz channels. For the listed materials, whose CanEvaluateTextures() names
++// every texture they evaluate, skip computing them when none of those can happen.
++struct S2RConstantTexturesOnly {
++    PBRT_CPU_GPU
++    bool CanEvaluate(std::initializer_list<FloatTexture> ftex,
++                     std::initializer_list<SpectrumTexture> stex) const {
++        for (FloatTexture f : ftex)
++            if (f && !f.Is<FloatConstantTexture>())
++                return false;
++        for (SpectrumTexture s : stex)
++            if (s && !s.Is<SpectrumConstantTexture>())
++                return false;
++        return true;
++    }
++};
++
++template <typename ConcreteMaterial>
++PBRT_CPU_GPU inline bool S2RNeedsDifferentials(const ConcreteMaterial *material,
++                                               bool visibleSurfaceDpdxy) {
++    constexpr bool listed = std::is_same_v<ConcreteMaterial, DiffuseMaterial> ||
++                            std::is_same_v<ConcreteMaterial, DiffuseTransmissionMaterial> ||
++                            std::is_same_v<ConcreteMaterial, CoatedDiffuseMaterial> ||
++                            std::is_same_v<ConcreteMaterial, CoatedConductorMaterial> ||
++                            std::is_same_v<ConcreteMaterial, ConductorMaterial> ||
++                            std::is_same_v<ConcreteMaterial, DielectricMaterial> ||
++                            std::is_same_v<ConcreteMaterial, ThinDielectricMaterial>;
++    if constexpr (!listed)
++        return true;
++    else
++        return visibleSurfaceDpdxy || material->GetNormalMap() ||
++               material->GetDisplacement() ||
++               !material->CanEvaluateTextures(S2RConstantTexturesOnly());
++}
++
+ template <typename ConcreteMaterial, typename TextureEvaluator>
+ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQueue,
+                                                       Transform movingFromCamera,
+@@ -74,7 +110,8 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+             // Compute differentials for position and $(u,v)$ at intersection point
+             Vector3f dpdx, dpdy;
+             Float dudx = 0, dudy = 0, dvdx = 0, dvdy = 0;
+-            if (!GetOptions().disableTextureFiltering) {
++            if (!GetOptions().disableTextureFiltering &&
++                S2RNeedsDifferentials(w.material, w.depth == 0 && visibleSurfaceNeedsDpdxy)) {
+                 Point3f pc = movingFromCamera.ApplyInverse(Point3f(w.pi));
+                 Normal3f nc = movingFromCamera.ApplyInverse(w.n);
+                 camera.Approximate_dp_dxy(pc, nc, w.time, samplesPerPixel, &dpdx, &dpdy);
+-- 
+2.56.1.windows.2
+

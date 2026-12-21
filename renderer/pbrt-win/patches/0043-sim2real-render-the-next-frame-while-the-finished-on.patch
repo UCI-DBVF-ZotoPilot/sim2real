@@ -1,0 +1,513 @@
+From b0caed9ec35f76a52edfee9ad390bf6b84165d87 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 04:15:58 -0800
+Subject: [PATCH 43/44] sim2real: render the next frame while the finished one
+ is copied out (P-027)
+
+Sequence mode left the GPU idle between frames while the film was copied
+to the host. Frames now alternate between two device film buffers and
+the writer thread copies the finished one on its own stream. With
+PBRT_S2R_FILM_BUFFERS=1, or if the second buffer does not fit, there is
+one buffer as before.
+
+The scene's instances stay on the GPU between frames instead of being
+checked and uploaded again. At start-up the instance list is built on
+all threads from host copies of the transforms, and the pinned output
+buffer is allocated while the GPU finishes the first frame.
+
+61 sun-only frames take 36.4 s instead of 38.5 s in pbrt. Frames are
+bit-identical. Video memory peak is 0.7 GiB higher.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.cpp                 | 13 +++++--
+ src/pbrt/film.h                   | 12 +++++--
+ src/pbrt/gpu/aggregate.cpp        | 55 +++++++++++++++++++++-------
+ src/pbrt/gpu/aggregate.h          |  3 +-
+ src/pbrt/sim2real/README.md       |  1 +
+ src/pbrt/sim2real/device_film.cpp | 34 ++++++++++++++++++
+ src/pbrt/sim2real/device_film.h   |  8 +++++
+ src/pbrt/sim2real/sequence.cpp    | 12 +++++++
+ src/pbrt/sim2real/sequence.h      |  7 ++++
+ src/pbrt/wavefront/integrator.cpp |  1 +
+ src/pbrt/wavefront/wavefront.cpp  | 60 ++++++++++++++++++++++++++-----
+ 11 files changed, 180 insertions(+), 26 deletions(-)
+
+diff --git a/src/pbrt/film.cpp b/src/pbrt/film.cpp
+index 3a2bc5a..12d116c 100644
+--- a/src/pbrt/film.cpp
++++ b/src/pbrt/film.cpp
+@@ -814,13 +814,20 @@ bool GBufferFilm::S2RZeroAllPixels() const {
+ }
+ 
+ GBufferFilm::S2ROutputJob GBufferFilm::S2RTakeOutput(ImageMetadata metadata,
+-                                                     void *hostPixels,
++                                                     void *hostPixels, void **spareFilm,
+                                                      Float splatScale) {
+-    // Main thread, GPU idle. Everything the output needs, copied to host memory.
++    // Main thread, GPU idle. Everything the output needs, copied to host memory (the
++    // pixels by the writer if there is a spare film buffer).
+     S2ROutputJob job;
+     job.params = HostParams();
+     job.splatScale = splatScale;
+-    if (pixelsOnDevice)
++    job.pixelBytes = S2RFilmBytes();
++    if (spareFilm) {
++        CHECK(pixelsOnDevice && *spareFilm);
++        job.devicePixels = pixelData;
++        pixelData = static_cast<Pixel *>(*spareFilm);
++        *spareFilm = const_cast<void *>(job.devicePixels);
++    } else if (pixelsOnDevice)
+         sim2real::CopyDeviceFilmToHostBuffer(pixelData, hostPixels, S2RFilmBytes());
+     else
+         std::memcpy(hostPixels, pixelData, S2RFilmBytes());
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index cfc3e4d..60ed28d 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -412,12 +412,20 @@ class GBufferFilm : public FilmBase {
+         ImageMetadata metadata;
+         Float splatScale = 1;
+         const void *hostPixels = nullptr;
++        // Set instead of hostPixels when the film was swapped out (S2RTakeOutput): the
++        // writer copies these device pixels to host memory first.
++        const void *devicePixels = nullptr;
++        size_t pixelBytes = 0;
+     };
+     // Bytes of film pixels (the size hostPixels must have).
+     size_t S2RFilmBytes() const;
+-    // Main thread, GPU idle: copies the pixels into hostPixels and fills a job.
++    // Main thread, GPU idle: copies the pixels into hostPixels and fills a job. With
++    // *spareFilm (a second device buffer of S2RFilmBytes()) nothing is copied: the film
++    // goes on with the spare buffer, *spareFilm becomes the finished one, and the job
++    // refers to it.
+     S2ROutputJob S2RTakeOutput(ImageMetadata metadata, void *hostPixels,
+-                               Float splatScale = 1);
++                               void **spareFilm = nullptr, Float splatScale = 1);
++    bool S2RPixelsOnDevice() const { return pixelsOnDevice; }
+     // Any host thread: builds the image as GetImage() does and writes it. Reads host
+     // memory only. Returns false if the write failed.
+     static bool S2RWriteOutput(const S2ROutputJob &job, Float *convertSeconds = nullptr);
+diff --git a/src/pbrt/gpu/aggregate.cpp b/src/pbrt/gpu/aggregate.cpp
+index 8535c4a..14cc1c8 100644
+--- a/src/pbrt/gpu/aggregate.cpp
++++ b/src/pbrt/gpu/aggregate.cpp
+@@ -1549,6 +1549,13 @@ OptiXAggregate::OptiXAggregate(
+     if (parallelMeshes)
+         ReenableThreadPool();
+ #endif  // PBRT_IS_WINDOWS
++    // sim2real (P-027): the instance transforms are in managed memory, which the build
++    // kernels below move to the GPU; a host copy taken now saves moving it back.
++    std::vector<Transform> renderFromInstances(scene.instances.size());
++    ParallelFor(0, scene.instances.size(), [&](int64_t i) {
++        if (scene.instances[i].renderFromInstance)
++            renderFromInstances[i] = *scene.instances[i].renderFromInstance;
++    });
+     std::vector<S2RTriangleBuild> triangleBuilds(nDefs + 1);
+     const std::map<int, pstd::vector<Light> *> noAreaLights;
+     ParallelFor(0, nDefs + 1, [&](int64_t i) {
+@@ -1735,6 +1742,11 @@ OptiXAggregate::OptiXAggregate(
+     }
+ 
+     // Now loop over all of the instance uses in parallel.
++#ifdef PBRT_IS_WINDOWS
++    // sim2real: host work on host memory, so all threads may run.
++    CUDA_CHECK(cudaDeviceSynchronize());
++    ReenableThreadPool();
++#endif  // PBRT_IS_WINDOWS
+     ParallelFor(0, scene.instances.size(), [&](int64_t indexBegin, int64_t indexEnd) {
+         Bounds3f localBounds;
+ 
+@@ -1758,7 +1770,7 @@ OptiXAggregate::OptiXAggregate(
+                 continue;
+ 
+             localBounds =
+-                Union(localBounds, (*sceneInstance.renderFromInstance)(in.bounds));
++                Union(localBounds, renderFromInstances[index](in.bounds));
+ 
+             size_t iasOffset = instanceIASOffset[index];
+             for (int i = 0; i < 3; ++i) {
+@@ -1767,7 +1779,7 @@ OptiXAggregate::OptiXAggregate(
+ 
+                 OptixInstance optixInstance = {};
+                 SquareMatrix<4> renderFromInstance =
+-                    sceneInstance.renderFromInstance->GetMatrix();
++                    renderFromInstances[index].GetMatrix();
+                 for (int j = 0; j < 3; ++j)
+                     for (int k = 0; k < 4; ++k)
+                         optixInstance.transform[4 * j + k] = renderFromInstance[j][k];
+@@ -1786,11 +1798,14 @@ OptiXAggregate::OptiXAggregate(
+         std::lock_guard<std::mutex> lock(boundsMutex);
+         bounds = Union(bounds, localBounds);
+     });
++#ifdef PBRT_IS_WINDOWS
++    DisableThreadPool();
++#endif  // PBRT_IS_WINDOWS
+     LOG_VERBOSE("Finished creating OptixInstances");
+ 
+     // sim2real: sequence mode keeps what each frame's top-level IAS starts from
+     if (sim2real::SequenceMode()) {
+-        s2rBaseInstances = iasInstances;
++        s2rBaseInstanceCount = iasInstances.size();
+         s2rBaseBounds = bounds;
+         for (const auto &def : instanceMap) {
+             S2RInstanceDef d;
+@@ -1809,14 +1824,24 @@ OptiXAggregate::OptiXAggregate(
+     OptixBuildInput buildInput = {};
+     buildInput.type = OPTIX_BUILD_INPUT_TYPE_INSTANCES;
+     S2RCheckInstancesAreGAS(iasInstances);  // sim2real
+-    CUdeviceptr instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
++    CUdeviceptr instanceDevicePtr;
++    if (sim2real::SequenceMode()) {
++        // sim2real: stays allocated, with room for the frame's object (up to 3 instances)
++        size_t size = iasInstances.size() * sizeof(OptixInstance);
++        CUDA_CHECK(cudaMalloc((void **)&s2rInstances, size + 3 * sizeof(OptixInstance)));
++        CUDA_CHECK(cudaMemcpy((void *)s2rInstances, iasInstances.data(), size,
++                              cudaMemcpyHostToDevice));
++        instanceDevicePtr = s2rInstances;
++    } else
++        instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
+     buildInput.instanceArray.instances = instanceDevicePtr;
+     buildInput.instanceArray.numInstances = iasInstances.size();
+ 
+     rootTraversable = buildOptixBVH(optixContext, {buildInput}, threadCUDAStreams,
+                                     &s2rRootBuffer);  // sim2real
+ 
+-    CUDA_CHECK(cudaFree((void *)instanceDevicePtr));
++    if (!s2rInstances)
++        CUDA_CHECK(cudaFree((void *)instanceDevicePtr));
+     LOG_VERBOSE("Finished building top-level IAS");
+ 
+     LOG_VERBOSE("Finished creating shapes and acceleration structures");
+@@ -2049,7 +2074,7 @@ void OptiXAggregate::S2RSetFrameInstance(const std::string &objectName) {
+         ErrorExit("%s: sequence frame object not defined (ObjectBegin).", objectName);
+     const S2RInstanceDef &in = objectName == "-" ? none : iter->second;
+ 
+-    std::vector<OptixInstance> iasInstances = s2rBaseInstances;
++    std::vector<OptixInstance> frameInstances;
+     Bounds3f newBounds = s2rBaseBounds;
+     if (!in.bounds.IsDegenerate()) {
+         Transform renderFromInstance;  // identity
+@@ -2066,17 +2091,24 @@ void OptiXAggregate::S2RSetFrameInstance(const std::string &objectName) {
+             optixInstance.sbtOffset = in.sbtOffsets[i];
+             optixInstance.flags = OPTIX_INSTANCE_FLAG_NONE;
+             optixInstance.traversableHandle = in.handles[i];
+-            iasInstances.push_back(optixInstance);
++            frameInstances.push_back(optixInstance);
+         }
+     }
+ 
+     CUDA_CHECK(cudaDeviceSynchronize());
+     OptixBuildInput buildInput = {};
+     buildInput.type = OPTIX_BUILD_INPUT_TYPE_INSTANCES;
+-    S2RCheckInstancesAreGAS(iasInstances);  // sim2real
+-    CUdeviceptr instanceDevicePtr = CopyToDevice(pstd::MakeConstSpan(iasInstances));
+-    buildInput.instanceArray.instances = instanceDevicePtr;
+-    buildInput.instanceArray.numInstances = iasInstances.size();
++    // The scene's instances were checked and uploaded by the constructor.
++    S2RCheckInstancesAreGAS(frameInstances);
++    if (!frameInstances.empty()) {
++        CUDA_CHECK(cudaMemcpy((void *)(s2rInstances + s2rBaseInstanceCount * sizeof(OptixInstance)),
++                              frameInstances.data(),
++                              frameInstances.size() * sizeof(OptixInstance),
++                              cudaMemcpyHostToDevice));
++        CUDA_CHECK(cudaDeviceSynchronize());
++    }
++    buildInput.instanceArray.instances = s2rInstances;
++    buildInput.instanceArray.numInstances = s2rBaseInstanceCount + frameInstances.size();
+ 
+     // One stream for all frames (called from the main thread only)
+     static ThreadLocal<cudaStream_t> threadCUDAStreams([]() {
+@@ -2087,7 +2119,6 @@ void OptiXAggregate::S2RSetFrameInstance(const std::string &objectName) {
+     void *newRootBuffer = nullptr;
+     OptixTraversableHandle newRoot =
+         buildOptixBVH(optixContext, {buildInput}, threadCUDAStreams, &newRootBuffer);
+-    CUDA_CHECK(cudaFree((void *)instanceDevicePtr));
+     CUDA_CHECK(cudaDeviceSynchronize());
+ 
+     if (s2rRootBuffer)
+diff --git a/src/pbrt/gpu/aggregate.h b/src/pbrt/gpu/aggregate.h
+index 3409b7d..38c7320 100644
+--- a/src/pbrt/gpu/aggregate.h
++++ b/src/pbrt/gpu/aggregate.h
+@@ -174,7 +174,8 @@ class OptiXAggregate : public WavefrontAggregate {
+         int sbtOffsets[3] = {-1, -1, -1};
+         Bounds3f bounds;
+     };
+-    std::vector<OptixInstance> s2rBaseInstances;
++    CUdeviceptr s2rInstances = 0;  // the scene's instances, then room for the frame's
++    size_t s2rBaseInstanceCount = 0;
+     Bounds3f s2rBaseBounds;
+     std::map<std::string, S2RInstanceDef> s2rDefs;
+     void *s2rRootBuffer = nullptr;
+diff --git a/src/pbrt/sim2real/README.md b/src/pbrt/sim2real/README.md
+index 17bda18..fceed68 100644
+--- a/src/pbrt/sim2real/README.md
++++ b/src/pbrt/sim2real/README.md
+@@ -27,6 +27,7 @@ git remotes have their push URLs disabled.
+ | sequence mode: one process renders many frames of one scene (`PBRT_S2R_SEQUENCE=<frames file>`: per frame an output EXR, a LookAt and one object definition added as an instance; `PBRT_S2R_STOP_FILE` stops between frames). The scene is parsed and its BVHs built once; per frame the top-level IAS is rebuilt (ms), and the camera, film output, light bounds and light sampler are redone as at start-up. Needs `--render-coord-sys world`. Each frame equals the one-frame render of the same scene with that object instanced, bit for bit: grass frame 8.9 s -> 4.4 s | `sequence.h/.cpp` | scene.cpp (LookAt, Camera, SetOptions), gpu/aggregate.cpp/h (keep base instances, `S2RSetFrameInstance`, IAS buffer out-parameter), film.cpp/h (`GBufferFilm::S2RSetSequenceFrame`), wavefront/integrator.cpp/h (`S2RBeginFrame`, lights kept), wavefront/wavefront.cpp (frame loop), CMakeLists.txt (source list) |
+ | sequence mode: optional uncompressed EXRs, `PBRT_S2R_EXR_COMPRESSION=none` (unset or `zip`: OpenEXR's default ZIP, unchanged), and a cap on OpenEXR's threads, `PBRT_S2R_EXR_THREADS=N` (unset: all cores, unchanged). The `write` log line also gives the film-to-image conversion time | | film.h/.cpp (`S2RWriteOutput`), util/image.h (`s2rUncompressedEXR`), util/image.cpp (`WriteEXR`), wavefront/wavefront.cpp |
+ | faster start-up: all triangle meshes are loaded and prepared in parallel before any acceleration-structure build, and the builds go to the GPU in one batch (same build inputs and flags). The wavefront queues are in device memory; `PBRT_S2R_DEVICE_QUEUES=0` keeps them in managed memory | | gpu/aggregate.h/.cpp (`prepareTriangleBuild`, `buildTriangleBVHs`), gpu/memory.h/.cpp (`S2RDeviceMemoryResource`), wavefront/integrator.cpp |
++| sequence mode without GPU pauses between frames: frames alternate between two device film buffers, so a finished frame is copied to the host while the next one renders (`PBRT_S2R_FILM_BUFFERS=1`: one buffer, as before; also used if the second, 0.75 GiB at 1344x840, does not fit). The scene's instances stay on the GPU between frames. At start-up the instance list is built on all threads from host copies of the transforms | `device_film.h/.cpp`, `sequence.h/.cpp` (`OnSamplesSubmitted`) | wavefront/wavefront.cpp, wavefront/integrator.cpp, film.h/.cpp (`S2RTakeOutput`), gpu/aggregate.h/.cpp |
+ 
+ ## Known limits
+ 
+diff --git a/src/pbrt/sim2real/device_film.cpp b/src/pbrt/sim2real/device_film.cpp
+index 420c175..f0e2656 100644
+--- a/src/pbrt/sim2real/device_film.cpp
++++ b/src/pbrt/sim2real/device_film.cpp
+@@ -63,6 +63,40 @@ void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBy
+ #endif
+ }
+ 
++void *TryAllocZeroedDeviceFilm(size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    void *ptr = nullptr;
++    if (cudaMalloc(&ptr, nBytes) != cudaSuccess)
++        return nullptr;
++    if (cudaMemset(ptr, 0, nBytes) != cudaSuccess)
++        LOG_FATAL("sim2real device film: cudaMemset failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++    return ptr;
++#else
++    return nullptr;
++#endif
++}
++
++void CopyIdleDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes) {
++#ifdef PBRT_BUILD_GPU_RENDERER
++    // Non-blocking: the kernels' default stream does not wait for this one.
++    static cudaStream_t stream = []() {
++        cudaStream_t s;
++        if (cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking) != cudaSuccess)
++            LOG_FATAL("sim2real device film: no stream: %s",
++                      cudaGetErrorString(cudaGetLastError()));
++        return s;
++    }();
++    if (cudaMemcpyAsync(hostPtr, devicePtr, nBytes, cudaMemcpyDeviceToHost, stream) !=
++            cudaSuccess ||
++        cudaStreamSynchronize(stream) != cudaSuccess)
++        LOG_FATAL("sim2real device film: read-back failed: %s",
++                  cudaGetErrorString(cudaGetLastError()));
++#else
++    LOG_FATAL("sim2real device film: not a GPU build");
++#endif
++}
++
+ void ZeroDeviceFilm(void *devicePtr, size_t nBytes) {
+ #ifdef PBRT_BUILD_GPU_RENDERER
+     if (cudaDeviceSynchronize() != cudaSuccess || cudaMemset(devicePtr, 0, nBytes) != cudaSuccess)
+diff --git a/src/pbrt/sim2real/device_film.h b/src/pbrt/sim2real/device_film.h
+index 86d06fa..ff7f494 100644
+--- a/src/pbrt/sim2real/device_film.h
++++ b/src/pbrt/sim2real/device_film.h
+@@ -30,6 +30,14 @@ std::unique_ptr<unsigned char[]> CopyDeviceFilmToHost(const void *devicePtr,
+ // asynchronous output, wavefront.cpp; hostPtr from AllocPinnedHost).
+ void CopyDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes);
+ 
++// Zeroed device memory for a second film buffer; nullptr if it does not fit.
++void *TryAllocZeroedDeviceFilm(size_t nBytes);
++
++// Copies nBytes of a device film that no kernel uses any more into hostPtr, on a stream of
++// its own, so that kernels of the next frame run meanwhile. Returns when the copy is done.
++// One caller at a time; hostPtr from AllocPinnedHost.
++void CopyIdleDeviceFilmToHostBuffer(const void *devicePtr, void *hostPtr, size_t nBytes);
++
+ // Waits for the GPU, then sets nBytes of device film back to zero (its initial state).
+ void ZeroDeviceFilm(void *devicePtr, size_t nBytes);
+ 
+diff --git a/src/pbrt/sim2real/sequence.cpp b/src/pbrt/sim2real/sequence.cpp
+index 6417a7b..c778c90 100644
+--- a/src/pbrt/sim2real/sequence.cpp
++++ b/src/pbrt/sim2real/sequence.cpp
+@@ -101,6 +101,18 @@ const std::vector<SequenceFrame> &SequenceFrames() {
+     return s.frames;
+ }
+ 
++static std::function<void()> onSamplesSubmitted;
++
++void SetOnSamplesSubmitted(std::function<void()> func) {
++    onSamplesSubmitted = std::move(func);
++}
++
++void OnSamplesSubmitted() {
++    if (onSamplesSubmitted)
++        onSamplesSubmitted();
++    onSamplesSubmitted = nullptr;
++}
++
+ bool SequenceStopRequested() {
+     const char *p = getenv("PBRT_S2R_STOP_FILE");
+     if (!p || !*p)
+diff --git a/src/pbrt/sim2real/sequence.h b/src/pbrt/sim2real/sequence.h
+index eb958ad..8a75c71 100644
+--- a/src/pbrt/sim2real/sequence.h
++++ b/src/pbrt/sim2real/sequence.h
+@@ -31,6 +31,7 @@
+ #include <pbrt/util/pstd.h>
+ #include <pbrt/util/transform.h>
+ 
++#include <functional>
+ #include <string>
+ #include <vector>
+ 
+@@ -57,6 +58,12 @@ const std::vector<SequenceFrame> &SequenceFrames();
+ // True when PBRT_S2R_STOP_FILE names a file that exists.
+ bool SequenceStopRequested();
+ 
++// Render() calls OnSamplesSubmitted() when all of a frame's work is submitted and it would
++// only wait for the GPU. The frame loop uses that time once: the function set here runs at
++// the next call (main thread) and is then forgotten.
++void SetOnSamplesSubmitted(std::function<void()> func);
++void OnSamplesSubmitted();
++
+ // Parser hooks (no-ops unless SequenceMode()).
+ void SequenceNoteLookAt(const Transform &ctmBefore, const Float args[9]);
+ void SequenceNoteCamera(const Transform &ctm0, const Transform &ctm1, Float startTime,
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index e7eda17..9eb132a 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -562,6 +562,7 @@ Float WavefrontPathIntegrator::Render() {
+         gui = nullptr;
+     }
+ 
++    sim2real::OnSamplesSubmitted();  // sim2real
+     progress.Done();
+ 
+ #ifdef PBRT_BUILD_GPU_RENDERER
+diff --git a/src/pbrt/wavefront/wavefront.cpp b/src/pbrt/wavefront/wavefront.cpp
+index 149c10a..6b6861a 100644
+--- a/src/pbrt/wavefront/wavefront.cpp
++++ b/src/pbrt/wavefront/wavefront.cpp
+@@ -19,6 +19,7 @@
+ #include <atomic>
+ #include <cstdio>
+ #include <cstdlib>
++#include <functional>
+ #include <string>
+ #include <thread>
+ 
+@@ -59,7 +60,8 @@ void RenderWavefront(BasicScene &scene) {
+         Timer total;
+ 
+         // Asynchronous output (default; PBRT_S2R_ASYNC_OUTPUT=0 turns it off): frame k's
+-        // pixels are copied to a pinned host buffer while the GPU is idle, then one
++        // pixels are copied to a pinned host buffer (by the writer thread, from a second
++        // film buffer; with one buffer, here while the GPU is idle), then one
+         // writer thread builds and writes the EXR from host data only (GBufferFilm::
+         // S2ROutputJob) while the GPU renders frame k+1. At most one write is in
+         // flight, so EXRs and their "[s2r-seq] frame" lines (which s2r.renderLocal
+@@ -67,8 +69,34 @@ void RenderWavefront(BasicScene &scene) {
+         GBufferFilm *gbuffer = integrator->film.CastOrNullptr<GBufferFilm>();
+         const char *asyncEnv = getenv("PBRT_S2R_ASYNC_OUTPUT");
+         const bool async = gbuffer && !(asyncEnv && std::string(asyncEnv) == "0");
+-        void *pinned = async ? sim2real::AllocPinnedHost(gbuffer->S2RFilmBytes()) : nullptr;
++        // Allocating the pinned buffer takes about 0.1 s and blocks other CUDA calls: done
++        // while the GPU finishes frame 1, with nothing left to submit.
++        void *pinned = nullptr;
++        if (async) {
++            // Read here: the film object is managed memory, off limits while the GPU runs.
++            size_t filmBytes = gbuffer->S2RFilmBytes();
++            sim2real::SetOnSamplesSubmitted([&pinned, filmBytes]() {
++                pinned = sim2real::AllocPinnedHost(filmBytes);
++            });
++        }
++        // Two device film buffers (P-027; PBRT_S2R_FILM_BUFFERS=1 turns the second off):
++        // frame k+1 renders into the other buffer, so the GPU does not stand idle while
++        // frame k's pixels go to the host.
++        void *spareFilm = nullptr;
++        const char *buffersEnv = getenv("PBRT_S2R_FILM_BUFFERS");
++        if (async && nFrames > 1 && gbuffer->S2RPixelsOnDevice() &&
++            !(buffersEnv && std::string(buffersEnv) == "1"))
++            spareFilm = sim2real::TryAllocZeroedDeviceFilm(gbuffer->S2RFilmBytes());
++        const bool twoFilms = spareFilm != nullptr;
+         std::thread writer;
++        // With two buffers, starts the finished frame's writer. Called once the next frame
++        // is set up: that step waits for an idle GPU and touches managed memory.
++        std::function<void()> startWriter;
++        auto startPendingWriter = [&]() {
++            if (startWriter)
++                startWriter();
++            startWriter = nullptr;
++        };
+         std::atomic<bool> writeFailed{false};
+         std::atomic<int> nWritten{0};
+         auto joinWriter = [&]() {
+@@ -79,6 +107,7 @@ void RenderWavefront(BasicScene &scene) {
+             nDone = nWritten;
+         };
+         Printf("[s2r-seq] output %s\n", async ? "asynchronous" : "synchronous");
++        Printf("[s2r-seq] film buffers on the device: %d\n", twoFilms ? 2 : 1);
+ 
+         // PBRT_S2R_EXR_COMPRESSION=none writes the sequence's EXRs uncompressed: same
+         // values, larger files, but no ZIP work competing with the camera stage for the
+@@ -105,6 +134,7 @@ void RenderWavefront(BasicScene &scene) {
+ 
+         for (const sim2real::SequenceFrame &frame : frames) {
+             if (sim2real::SequenceStopRequested()) {
++                startPendingWriter();
+                 joinWriter();
+                 Printf("[s2r-seq] stop file found: stopping after %d of %d frames\n",
+                        nDone, nFrames);
+@@ -113,6 +143,7 @@ void RenderWavefront(BasicScene &scene) {
+             Timer frameTimer;
+             integrator->S2RBeginFrame(frame);
+             Float beginSeconds = frameTimer.ElapsedSeconds();
++            startPendingWriter();
+             Float frameSeconds = integrator->Render();
+ 
+ #ifdef PBRT_BUILD_GPU_RENDERER
+@@ -143,21 +174,28 @@ void RenderWavefront(BasicScene &scene) {
+                 continue;
+             }
+ 
+-            // The previous frame's write uses the pinned buffer: wait for it.
++            // The previous frame's write uses the pinned buffer (and the other film
++            // buffer): wait for it.
+             Timer waitTimer;
+             joinWriter();
+             Float waitSeconds = waitTimer.ElapsedSeconds();
+             Timer copyTimer;
+-            GBufferFilm::S2ROutputJob job = gbuffer->S2RTakeOutput(metadata, pinned);
++            GBufferFilm::S2ROutputJob job =
++                twoFilms ? gbuffer->S2RTakeOutput(metadata, nullptr, &spareFilm)
++                         : gbuffer->S2RTakeOutput(metadata, pinned);
+             Float copySeconds = copyTimer.ElapsedSeconds();
+             Printf("[s2r-seq-time] frame %d begin %.3f render %.3f wait %.3f copy %.3f\n",
+                    k, beginSeconds, frameSeconds, waitSeconds, copySeconds);
+             std::fflush(stdout);
+             std::string outFile = frame.outFile, object = frame.object;
+-            writer = std::thread([job = std::move(job), k, nFrames, outFile, object,
+-                                  frameSeconds, frameTimer, &total, &writeFailed,
+-                                  &nWritten]() {
++            auto write = [job = std::move(job), k, nFrames, outFile, object, frameSeconds,
++                          frameTimer, pinned, &total, &writeFailed, &nWritten]() mutable {
+                 Timer writeTimer;
++                if (job.devicePixels) {
++                    sim2real::CopyIdleDeviceFilmToHostBuffer(job.devicePixels, pinned,
++                                                             job.pixelBytes);
++                    job.hostPixels = pinned;
++                }
+                 Float convertSeconds = 0;
+                 if (!GBufferFilm::S2RWriteOutput(job, &convertSeconds)) {
+                     writeFailed = true;
+@@ -171,8 +209,14 @@ void RenderWavefront(BasicScene &scene) {
+                        k, nFrames, outFile, object, frameSeconds,
+                        frameTimer.ElapsedSeconds(), total.ElapsedSeconds());
+                 std::fflush(stdout);
+-            });
++            };
++            startWriter = [&writer, write = std::move(write)]() {
++                writer = std::thread(write);
++            };
++            if (!twoFilms)
++                startPendingWriter();
+         }
++        startPendingWriter();
+         joinWriter();
+         sim2real::FreePinnedHost(pinned);
+         Printf("[s2r-seq] done %d/%d frames in %.1f s\n", nDone, nFrames,
+-- 
+2.56.1.windows.2
+

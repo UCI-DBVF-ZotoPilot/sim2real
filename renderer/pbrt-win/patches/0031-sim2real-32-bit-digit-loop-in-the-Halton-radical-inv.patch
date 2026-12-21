@@ -1,0 +1,77 @@
+From da3916bf58492d988902e62d3216101241b7778c Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 06:28:58 -0800
+Subject: [PATCH 31/44] sim2real: 32-bit digit loop in the Halton radical
+ inverses (P-016)
+
+RadicalInverse and ScrambledRadicalInverse divide a uint64_t index by
+the prime base once per digit (plus once for the overflow limit). GPUs
+have no integer divider, and a 64-bit division by a run-time divisor is
+a long software routine. The Halton index here is at most ~5.7e8, so
+for a < 2^32 and base <= 1024 the same loop now runs on a uint32_t
+(same quotients and remainders, same float operations; the overflow
+limit cannot be reached in that range, see the comments). The general
+64-bit loop stays for larger indices or bases. Finder F-018.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/util/lowdiscrepancy.h | 36 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/src/pbrt/util/lowdiscrepancy.h b/src/pbrt/util/lowdiscrepancy.h
+index dfa9231..a2889da 100644
+--- a/src/pbrt/util/lowdiscrepancy.h
++++ b/src/pbrt/util/lowdiscrepancy.h
+@@ -85,6 +85,23 @@ struct NoRandomizer {
+ // Low Discrepancy Inline Functions
+ PBRT_CPU_GPU inline Float RadicalInverse(int baseIndex, uint64_t a) {
+     unsigned int base = Primes[baseIndex];
++    // sim2real: 32-bit fast path (GPUs have no integer divider; a 64-bit division by a
++    // run-time divisor is a long software routine). Same quotients and remainders for
++    // a < 2^32. The overflow limit below cannot be reached there: reversedDigits <
++    // base * a < 2^42 for base <= 1024, far under ~0ull / base - base >= 2^53.
++    if ((a >> 32) == 0 && base <= 1024) {
++        uint32_t a32 = uint32_t(a);
++        Float invBase = (Float)1 / (Float)base, invBaseM = 1;
++        uint64_t reversedDigits = 0;
++        while (a32) {
++            uint32_t next = a32 / base;
++            uint32_t digit = a32 - next * base;
++            reversedDigits = reversedDigits * base + digit;
++            invBaseM *= invBase;
++            a32 = next;
++        }
++        return std::min(reversedDigits * invBaseM, OneMinusEpsilon);
++    }
+     // We have to stop once reversedDigits is >= limit since otherwise the
+     // next digit of |a| may cause reversedDigits to overflow.
+     uint64_t limit = ~0ull / base - base;
+@@ -115,6 +132,25 @@ PBRT_CPU_GPU inline uint64_t InverseRadicalInverse(uint64_t inverse, int base,
+ PBRT_CPU_GPU inline Float ScrambledRadicalInverse(int baseIndex, uint64_t a,
+                                                   const DigitPermutation &perm) {
+     unsigned int base = Primes[baseIndex];
++    // sim2real: 32-bit fast path, as in RadicalInverse. The loop ends once
++    // (base - 1) * invBaseM no longer changes 1 - x in float, i.e. after k digits with
++    // base^k < 2^26 * base, so reversedDigits < 2^46 for base <= 1024: the overflow
++    // limit (>= 2^53) cannot be reached and is not tested.
++    if ((a >> 32) == 0 && base <= 1024) {
++        uint32_t a32 = uint32_t(a);
++        Float invBase = (Float)1 / (Float)base, invBaseM = 1;
++        uint64_t reversedDigits = 0;
++        int digitIndex = 0;
++        while (1 - (base - 1) * invBaseM < 1) {
++            uint32_t next = a32 / base;
++            int digitValue = a32 - next * base;
++            reversedDigits = reversedDigits * base + perm.Permute(digitIndex, digitValue);
++            invBaseM *= invBase;
++            ++digitIndex;
++            a32 = next;
++        }
++        return std::min(invBaseM * reversedDigits, OneMinusEpsilon);
++    }
+     // We have to stop once reversedDigits is >= limit since otherwise the
+     // next digit of |a| may cause reversedDigits to overflow.
+     uint64_t limit = ~0ull / base - base;
+-- 
+2.56.1.windows.2
+

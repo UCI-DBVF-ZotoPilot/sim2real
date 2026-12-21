@@ -1,0 +1,87 @@
+From 1a267489c78569595d2a4e554d72773bddad0ab6 Mon Sep 17 00:00:00 2001
+From: Samyak Anand <46701665+sam6fa50@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 03:21:53 -0800
+Subject: [PATCH 17/44] sim2real: skip the camera-hit albedo estimate when no
+ Albedo channel is written (P-003)
+
+For every camera hit the material kernels estimate the surface albedo
+with BSDF::rho (16 BSDF samples on 16-wide spectra; for CoatedDiffuse
+each one a layered random walk). Its only reader is GBufferFilm's
+rgbAlbedoSum, written to the EXR only with "bool saveAlbedo" true
+(default false; the sim2real scenes leave it off). Ask the film
+(GBufferFilm::WritesAlbedo) once at integrator set-up and pass a zero
+albedo when it is not needed. Other films keep the estimate.
+
+Bit-identical (9 frames, all channels). DiffuseTransmission eval -7.8%,
+CoatedDiffuse eval -7.2%, GPU kernels -3.1% per frame (finder F-001).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/pbrt/film.h                    | 4 ++++
+ src/pbrt/wavefront/integrator.cpp  | 5 +++++
+ src/pbrt/wavefront/integrator.h    | 1 +
+ src/pbrt/wavefront/surfscatter.cpp | 5 ++++-
+ 4 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/src/pbrt/film.h b/src/pbrt/film.h
+index 441d07e..49bfa47 100644
+--- a/src/pbrt/film.h
++++ b/src/pbrt/film.h
+@@ -359,6 +359,10 @@ class GBufferFilm : public FilmBase {
+     PBRT_CPU_GPU
+     bool UsesVisibleSurface() const { return true; }
+ 
++    // sim2real: whether the Albedo channels are written ("bool saveAlbedo"). The
++    // wavefront integrator skips the per-camera-hit albedo estimate when not.
++    bool WritesAlbedo() const { return writeAlbedo; }
++
+     PBRT_CPU_GPU
+     RGB GetPixelRGB(Point2i p, Float splatScale = 1) const {
+         const Pixel &pixel = PixelAt(p);  // sim2real: device film
+diff --git a/src/pbrt/wavefront/integrator.cpp b/src/pbrt/wavefront/integrator.cpp
+index 6de88a3..9fa4d18 100644
+--- a/src/pbrt/wavefront/integrator.cpp
++++ b/src/pbrt/wavefront/integrator.cpp
+@@ -200,6 +200,11 @@ WavefrontPathIntegrator::WavefrontPathIntegrator(
+     maxDepth = scene.integrator.parameters.GetOneInt("maxdepth", 5);
+ 
+     initializeVisibleSurface = film.UsesVisibleSurface();
++    // sim2real: the visible surface's albedo only feeds GBufferFilm's Albedo
++    // channels; without them (saveAlbedo false, the default) skip estimating it.
++    needsAlbedo = true;
++    if (const GBufferFilm *gbFilm = film.CastOrNullptr<GBufferFilm>())
++        needsAlbedo = gbFilm->WritesAlbedo();
+     samplesPerPixel = sampler.SamplesPerPixel();
+ 
+     // Warn about unsupported stuff...
+diff --git a/src/pbrt/wavefront/integrator.h b/src/pbrt/wavefront/integrator.h
+index 7a85dbc..9851811 100644
+--- a/src/pbrt/wavefront/integrator.h
++++ b/src/pbrt/wavefront/integrator.h
+@@ -140,6 +140,7 @@ class WavefrontPathIntegrator {
+ 
+     // WavefrontPathIntegrator Member Variables
+     bool initializeVisibleSurface;
++    bool needsAlbedo;  // sim2real: GBufferFilm writes Albedo channels
+     bool haveSubsurface;
+     bool haveMedia;
+     pstd::array<bool, Material::NumTags()> haveBasicEvalMaterial;
+diff --git a/src/pbrt/wavefront/surfscatter.cpp b/src/pbrt/wavefront/surfscatter.cpp
+index 801d486..92a5dcd 100644
+--- a/src/pbrt/wavefront/surfscatter.cpp
++++ b/src/pbrt/wavefront/surfscatter.cpp
+@@ -173,7 +173,10 @@ void WavefrontPathIntegrator::EvaluateMaterialAndBSDF(MaterialEvalQueue *evalQue
+                     Point2f(0.756135, 0.731258), Point2f(0.516165, 0.152852),
+                     Point2f(0.180888, 0.214174), Point2f(0.898579, 0.503897)};
+ 
+-                SampledSpectrum albedo = bsdf.rho(isect.wo, ucRho, uRho);
++                // sim2real: 16 BSDF samples per camera hit, read only by the film's
++                // Albedo channels; zero (unused) when the film does not write them.
++                SampledSpectrum albedo = needsAlbedo ? bsdf.rho(isect.wo, ucRho, uRho)
++                                                     : SampledSpectrum(0.f);
+ 
+                 pixelSampleState.visibleSurface[w.pixelIndex] =
+                     VisibleSurface(isect, albedo, lambda);
+-- 
+2.56.1.windows.2
+
