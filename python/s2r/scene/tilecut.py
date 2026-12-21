@@ -6,11 +6,8 @@ leaf. Shorter triangles on the same leaves have tighter boxes.
 
   slab_cut  EXACT: every triangle is cut across its length into n slabs (2n - 1 triangles on its own plane).
             The surface, its outline and its normals are the same; only the hit point's last bits change.
-  mid_cut   NOT exact (a model change): blade strips get n - 1 extra cross-sections per segment, by linear
-            interpolation of the two side edges. Each twisted segment (one fold) becomes n narrower twisted
-            pieces (n folds), so the surface moves by the segment's non-planarity (tens of micrometres).
 
-Both work on the float32 vertices that the PLY file holds, draw no random numbers, and are applied only
+It works on the float32 vertices that the PLY file holds, draws no random numbers, and is applied only
 when a tile is written (s2r.scene.field.grass_instances): the tile the paint model ray-casts is unchanged.
 """
 import numpy as np
@@ -53,44 +50,15 @@ def slab_cut(verts, faces, n):
     return np.concatenate([v, newv]), np.concatenate(out)
 
 
-def _strip_faces(n_blades, n_seg):
-    k = np.arange(n_seg)
-    one = np.concatenate([np.stack([2 * k, 2 * k + 1, 2 * k + 2], 1), np.stack([2 * k + 1, 2 * k + 3, 2 * k + 2], 1)])
-    return (one[None] + (np.arange(n_blades) * 2 * (n_seg + 1))[:, None, None]).reshape(-1, 3)
-
-
-def mid_cut(verts, faces, n, segs=(6, 8)):
-    """Blade strips as s2r.scene.sward._strips writes them (2 (n_seg + 1) vertices per blade, rows of two)
-    with n sub-segments per segment, or None when the mesh is not such a set of strips."""
-    v = np.asarray(verts).astype(np.float32).astype(np.float64)
-    f = np.asarray(faces)
-    for n_seg in segs:
-        nv = 2 * (n_seg + 1)
-        if len(v) == 0 or len(v) % nv or len(f) != len(v) // nv * 2 * n_seg:
-            continue
-        nb = len(v) // nv
-        if not np.array_equal(f, _strip_faces(nb, n_seg)):
-            continue
-        r = v.reshape(nb, n_seg + 1, 2, 3)
-        t = (np.arange(n) / n)[None, None, :, None, None]
-        fine = (r[:, :-1, None] * (1 - t) + r[:, 1:, None] * t).reshape(nb, n_seg * n, 2, 3)
-        vv = np.concatenate([fine, r[:, -1:]], 1).reshape(-1, 3)
-        return vv.astype(np.float32), _strip_faces(nb, n_seg * n)
-    return None
-
-
-def cutter(slabs=None, mid=0):
+def cutter(slabs=None):
     """The cut for s2r.scene.field's tiles: cut(kind, verts, faces) -> (verts, faces), or None for no cut.
     slabs = (n, n_tall): exact cut, n slabs (n_tall for the tall-tuft tiles, whose triangles are longer).
-    mid = n: blade strips get n sub-segments per segment; every other mesh gets the exact cut `slabs`."""
-    if not slabs and not mid:
+    (An extra-cross-section variant, G-1b, was tested and dropped 2026-12-20: it changes the blade surface
+    and its low-sun pattern exceeded the 0.2 DN limit.)"""
+    if not slabs:
         return None
-    n, n_tall = (tuple(slabs) + tuple(slabs))[:2] if slabs else (0, 0)
+    n, n_tall = (tuple(slabs) + tuple(slabs))[:2]
 
     def cut(kind, verts, faces):
-        if mid > 1:
-            r = mid_cut(verts, faces, mid)
-            if r is not None:
-                return r
         return slab_cut(verts, faces, n_tall if kind == "tall" else n)
     return cut

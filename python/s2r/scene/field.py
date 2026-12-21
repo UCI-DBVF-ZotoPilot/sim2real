@@ -576,14 +576,9 @@ def main():
     ap.add_argument("--blade-slabs", type=int, nargs="+", metavar="N",
                     help="exact cut: every tile triangle is cut across its length into N slabs on its own "
                          "plane (same surface); a second number is used for the tall-tuft tiles (e.g. 3 5)")
-    ap.add_argument("--blade-mid", type=int, default=0, metavar="N",
-                    help="NOT exact (a model change): blade strips get N sub-segments per segment; other "
-                         "tile meshes get the exact cut of --blade-slabs")
     args = ap.parse_args()
     if args.blade_slabs and (len(args.blade_slabs) > 2 or min(args.blade_slabs) < 2):
         ap.error("--blade-slabs takes one or two numbers, each 2 or more")
-    if args.blade_mid == 1 or args.blade_mid < 0:
-        ap.error("--blade-mid takes 2 or more")
 
     course = dict(COURSE)
     if args.course_json:
@@ -659,7 +654,7 @@ def main():
         glines, n_inst, kinds, samples = grass_instances(
             out, rng, dry, soil, px, (gx0, gy0), region,
             exclude_x=(315 * FT, 325 * FT) if course["gravel_track"] else (1e9, 1e9), weeds=weeds, field=field,
-            cut=cutter(args.blade_slabs, args.blade_mid))
+            cut=cutter(args.blade_slabs))
         # Q(z) per tile kind: spray exposure vs height ray-cast through that kind's tile (a tall
         # tuft's interior at 8 cm is shaded by its own top; open turf at 8 cm is the canopy top).
         qrng = np.random.default_rng(30_000 + args.seed)
@@ -844,8 +839,8 @@ def main():
         grass=args.grass, marks=mark_names, paint_maps=dict(paint_maps, box_m=list(pb), res_m=PAINT_RES),
         paint_exposure=q_info, fov_short_deg=fov_short, resolution=[w, h], spp=args.spp, seed=args.seed,
         white_reference=f"../{ref.name}/{ref.name}.pbrt")   # relative to this scene folder
-    if args.blade_slabs or args.blade_mid:                 # (absent when off: the file is then unchanged)
-        meta["tile_cut"] = dict(blade_slabs=args.blade_slabs, blade_mid=args.blade_mid)
+    if args.blade_slabs:                 # (absent when off: the file is then unchanged)
+        meta["tile_cut"] = dict(blade_slabs=args.blade_slabs)
     (out / "scene_meta.json").write_text(json.dumps(meta, indent=2))
     print(f"wrote {out / (name + '.pbrt')}: {len(mark_names)} painted marks; sun el {el:.1f} deg az {az:.1f} deg; "
           f"E = {e_total / 1000:.0f} klx; grass {args.grass} ({n_inst} tiles)")
