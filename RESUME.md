@@ -3,6 +3,19 @@
 **To resume:** read `CLAUDE.md` (rules, map of the three repos), then this section. Older sections further
 down are history from 2026-12-06..08: paths there predate the refactor (read `renders/...` as `work/renders/...`).
 
+## Production state (2026-12-21)
+
+- **Renderer:** patches 0001-0044 (tree `994e2fa`), `build_nir_k16` (previous exe `build_nir_k16_p0013`), opt-in
+  `build_nir_k8`. Bit-identical to 0013 at the defaults; vs the 61-band reference DN RMS 0.4141 (unchanged).
+- **Camera stage:** the matlab-speed pass (background steps, one MATLAB session for several jobs:
+  `s2r.renderJobs`), the launch gate that reserves measured host memory, 8-wavelength opt-in.
+- **Field:** `work/scenes/paint_base` regenerated with `--blade-slabs 3 5` (exact blade cut, G-1a; same
+  surface, -4% job time). Its 61-wavelength oracle differs from the kept `ref61` by 0.37-0.46 DN rms per frame;
+  a new reference set for the cut field is still to be decided.
+- **Sweeps:** `tracking_tests/frame_following/time_of_day/run_sweep_session.ps1` (3 workers, sun-only light
+  sampling at 64 spp, uncompressed EXRs, 16 wavelengths, 4 samples in flight; `-Mode classic`, `-K 8`).
+  Details: `renderer/COMPATIBILITY.md`, `docs/performance.md`.
+
 ## Now (2026-12-15)
 
 **Repos.** Three sibling repos under `dbvf_studies/`:
